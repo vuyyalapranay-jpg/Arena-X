@@ -46,6 +46,21 @@ export interface SlashTrail {
   age: number;
 }
 
+export interface SlashFlash {
+  x: number;
+  y: number;
+  angle: number;
+  length: number;
+  maxLength: number;
+  thickness: number;
+  color: string;
+  alpha: number;
+  lifetime: number;
+  age: number;
+  streakAngles: number[];
+  streakLengths: number[];
+}
+
 export interface EnergyShockwave {
   x: number;
   y: number;
@@ -85,6 +100,7 @@ export class VFXManager2D {
   public floatingTexts: FloatingText[] = [];
   public dustParticles: DustParticle[] = [];
   public slashTrails: SlashTrail[] = [];
+  public slashFlashes: SlashFlash[] = [];
   public shockwaves: EnergyShockwave[] = [];
   public auraParticles: EnergyAuraParticle[] = [];
   public afterImages: AfterImage[] = [];
@@ -96,6 +112,15 @@ export class VFXManager2D {
   // Cinematic Ultimate Vignette
   public cinematicVignetteAlpha = 0;
   public cinematicVignetteColor = '#000000';
+
+  // HUD-safe upper world-Y floor (updated dynamically from camera bounds & viewport height)
+  public safeMinWorldY = 160;
+
+  public setSafeMinWorldY(minWorldY: number): void {
+    if (Number.isFinite(minWorldY)) {
+      this.safeMinWorldY = minWorldY;
+    }
+  }
 
   public update(dt: number): void {
     // 1. Update Hit Sparks
@@ -123,12 +148,15 @@ export class VFXManager2D {
       }
     }
 
-    // 3. Update Aura Particles
+    // 3. Update Aura & Hit Spark Particles
+    const sparkDrag = Math.pow(0.94, dt * 60);
     for (let i = this.auraParticles.length - 1; i >= 0; i--) {
       const ap = this.auraParticles[i];
       ap.age += dt;
       ap.x += ap.vx * dt;
       ap.y += ap.vy * dt;
+      ap.vx *= sparkDrag;
+      ap.vy *= sparkDrag;
       ap.alpha = Math.max(0, 1 - ap.age / ap.lifetime);
       if (ap.age >= ap.lifetime) {
         this.auraParticles.splice(i, 1);
@@ -149,8 +177,12 @@ export class VFXManager2D {
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const t = this.floatingTexts[i];
       t.age += dt;
-      t.y += t.vy * dt;
-      t.vy *= 0.95;
+      t.y = Math.max(this.safeMinWorldY, t.y + t.vy * dt);
+      if (t.y <= this.safeMinWorldY) {
+        t.vy = 0;
+      } else {
+        t.vy *= 0.95;
+      }
       const progress = t.age / t.lifetime;
       t.alpha = progress < 0.6 ? 1 : Math.max(0, (1 - progress) / 0.4);
       if (t.age >= t.lifetime) {
@@ -185,6 +217,18 @@ export class VFXManager2D {
       }
     }
 
+    // 4b. Update Directional Slash Flashes
+    for (let i = this.slashFlashes.length - 1; i >= 0; i--) {
+      const sf = this.slashFlashes[i];
+      sf.age += dt;
+      const progress = Math.min(1, sf.age / sf.lifetime);
+      sf.length = sf.maxLength * (0.35 + 0.65 * Math.sin(progress * Math.PI * 0.5));
+      sf.alpha = Math.max(0, 1 - progress * progress);
+      if (sf.age >= sf.lifetime) {
+        this.slashFlashes.splice(i, 1);
+      }
+    }
+
     // 5. Fade Screen Flash
     if (this.flashAlpha > 0) {
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 4.5);
@@ -199,7 +243,7 @@ export class VFXManager2D {
     this.flashAlpha = intensity;
   }
 
-  public spawnHitSpark(x: number, y: number, color = '#ff3366', size = 48): void {
+  public spawnHitSpark(x: number, y: number, color = '#ff3366', size = 48, dir?: 1 | -1): void {
     this.hitSparks.push({
       x,
       y,
@@ -213,18 +257,77 @@ export class VFXManager2D {
       age: 0,
     });
 
-    // Also spawn a few small spark particles flying outwards
-    for (let i = 0; i < 6; i++) {
+    // Also spawn bright colored & white spark streaks flying outwards
+    for (let i = 0; i < 8; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = 120 + Math.random() * 220;
-      this.dustParticles.push({
+      const speed = 180 + Math.random() * 200;
+      this.auraParticles.push({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        radius: 2 + Math.random() * 3,
+        radius: 2.5 + Math.random() * 2.5,
+        color: i % 2 === 0 ? '#ffffff' : color,
         alpha: 1,
-        lifetime: 0.25,
+        lifetime: 0.16 + Math.random() * 0.10,
+        age: 0,
+      });
+    }
+
+    if (dir !== undefined) {
+      this.spawnDirectionalSlashSpark(x, y, dir, color, size * 1.45);
+    }
+  }
+
+  public spawnDirectionalSlashSpark(
+    x: number,
+    y: number,
+    dir: 1 | -1 = 1,
+    color = '#00e5ff',
+    size = 84,
+    angleRad?: number
+  ): void {
+    const baseForward = dir === 1 ? 0 : Math.PI;
+    const slashAngle = angleRad ?? (-0.42 + (Math.random() - 0.5) * 0.28) * dir;
+    const streakAngles: number[] = [];
+    const streakLengths: number[] = [];
+    const streakCount = 7;
+
+    for (let i = 0; i < streakCount; i++) {
+      // Concentrate crisp needle sparks in the forward strike cone
+      const spread = (Math.random() - 0.5) * 1.15;
+      streakAngles.push(baseForward + spread);
+      streakLengths.push(size * (0.65 + Math.random() * 0.95));
+    }
+
+    this.slashFlashes.push({
+      x,
+      y,
+      angle: slashAngle,
+      length: size * 0.7,
+      maxLength: size * 2.1,
+      thickness: Math.max(6, size * 0.14),
+      color,
+      alpha: 1,
+      lifetime: 0.17,
+      age: 0,
+      streakAngles,
+      streakLengths,
+    });
+
+    // Fast directional ember particles in strike cone
+    for (let i = 0; i < 4; i++) {
+      const angle = baseForward + (Math.random() - 0.5) * 0.95;
+      const speed = 260 + Math.random() * 300;
+      this.auraParticles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 25,
+        radius: 3 + Math.random() * 4,
+        color: i === 0 ? '#ffffff' : color,
+        alpha: 0.95,
+        lifetime: 0.2 + Math.random() * 0.1,
         age: 0,
       });
     }
@@ -262,10 +365,29 @@ export class VFXManager2D {
     }
   }
 
+  private resolveFloatingTextSlot(x: number, y: number): { x: number; y: number } {
+    let cx = Math.max(360, Math.min(2040, x));
+    let cy = Math.max(this.safeMinWorldY, y);
+    for (let iter = 0; iter < 4; iter++) {
+      const collides = this.floatingTexts.some(
+        (t) => t.age < t.lifetime * 0.78 && Math.abs(t.x - cx) < 120 && Math.abs(t.y - cy) < 30
+      );
+      if (!collides) break;
+      if (cy - 32 >= this.safeMinWorldY) {
+        cy -= 32;
+      } else {
+        cx += iter % 2 === 0 ? 64 : -64;
+        cy = Math.max(this.safeMinWorldY, cy + 28);
+      }
+    }
+    return { x: Math.max(360, Math.min(2040, cx)), y: Math.max(this.safeMinWorldY, cy) };
+  }
+
   public spawnComboText(x: number, y: number, comboCount: number, isP1: boolean): void {
+    const slot = this.resolveFloatingTextSlot(x, y - 40);
     this.floatingTexts.push({
-      x,
-      y: y - 40,
+      x: slot.x,
+      y: slot.y,
       text: `${comboCount} HITS!`,
       color: isP1 ? '#ff1a4b' : '#00b4ff',
       size: 26 + Math.min(18, comboCount * 3),
@@ -343,9 +465,10 @@ export class VFXManager2D {
   }
 
   public spawnFloatingText(x: number, y: number, text: string, color = '#ffffff', size = 24, lifetime = 0.85): void {
+    const slot = this.resolveFloatingTextSlot(x, y);
     this.floatingTexts.push({
-      x,
-      y,
+      x: slot.x,
+      y: slot.y,
       text,
       color,
       size,
@@ -390,6 +513,35 @@ export class VFXManager2D {
   }
 
   public render(ctx: CanvasRenderingContext2D): void {
+    // 0. Render Dash Motion-Streak Wisps (ShadowSilhouetteRenderer2D owns Layer 8 articulated after-images)
+    if (this.afterImages.length > 0) {
+      ctx.save();
+      for (const ai of this.afterImages) {
+        ctx.save();
+        ctx.translate(ai.x, ai.y);
+        ctx.scale(ai.facing, 1);
+
+        // Subtle directional motion-streak speed wisps behind the dash vector
+        ctx.strokeStyle = ai.color;
+        ctx.globalAlpha = ai.alpha * 0.34;
+        ctx.lineCap = 'round';
+        const streaks = [
+          { y: -195, x0: -22, x1: -86, w: 1.5 },
+          { y: -142, x0: -28, x1: -108, w: 1.9 },
+          { y: -82, x0: -20, x1: -76, w: 1.4 },
+        ];
+        for (const s of streaks) {
+          ctx.lineWidth = s.w;
+          ctx.beginPath();
+          ctx.moveTo(s.x0, s.y);
+          ctx.lineTo(s.x1, s.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
     // 1. Render Shockwaves (Projected on floor plane)
     ctx.save();
     for (const sw of this.shockwaves) {
@@ -407,20 +559,40 @@ export class VFXManager2D {
     }
     ctx.restore();
 
-    // 2. Render Aura Particles (Additive blending)
+    // 2. Render Aura & Bright Hit Spark Particles (Additive blending)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const ap of this.auraParticles) {
       ctx.save();
       ctx.globalAlpha = ap.alpha;
-      const grad = ctx.createRadialGradient(ap.x, ap.y, 0, ap.x, ap.y, ap.radius);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.4, ap.color);
-      grad.addColorStop(1, 'transparent');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(ap.x, ap.y, ap.radius, 0, Math.PI * 2);
-      ctx.fill();
+      const speed = Math.hypot(ap.vx, ap.vy);
+      if (speed > 120) {
+        // Velocity-elongated luminous spark streak
+        const tailLen = Math.min(26, speed * 0.055);
+        const nx = ap.vx / speed;
+        const ny = ap.vy / speed;
+        ctx.strokeStyle = ap.color;
+        ctx.lineWidth = Math.max(1.8, ap.radius * 0.72);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ap.x - nx * tailLen, ap.y - ny * tailLen);
+        ctx.lineTo(ap.x + nx * (ap.radius * 0.6), ap.y + ny * (ap.radius * 0.6));
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ap.x, ap.y, Math.max(1.2, ap.radius * 0.42), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const grad = ctx.createRadialGradient(ap.x, ap.y, 0, ap.x, ap.y, ap.radius);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.4, ap.color);
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(ap.x, ap.y, ap.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -472,6 +644,106 @@ export class VFXManager2D {
     }
     ctx.restore();
 
+    // 4b. Render Slash Trails (if any) & Crisp Directional Slash-Flash Sparks
+    if (this.slashTrails.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const st of this.slashTrails) {
+        if (st.points.length < 2) continue;
+        ctx.save();
+        ctx.globalAlpha = st.alpha;
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = st.width * st.alpha;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.shadowColor = st.color;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(st.points[0].x, st.points[0].y);
+        for (let i = 1; i < st.points.length; i++) {
+          ctx.lineTo(st.points[i].x, st.points[i].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    if (this.slashFlashes.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sf of this.slashFlashes) {
+        const progress = Math.min(1, sf.age / sf.lifetime);
+        const halfLen = sf.length * 0.5;
+        const halfThick = sf.thickness * (1 - progress * 0.72);
+
+        ctx.save();
+        ctx.translate(sf.x, sf.y);
+        ctx.globalAlpha = sf.alpha;
+
+        // Directional needle spark rays shooting outward in hit direction
+        for (let i = 0; i < sf.streakAngles.length; i++) {
+          const ang = sf.streakAngles[i];
+          const reach = sf.streakLengths[i] * (0.25 + 0.85 * progress);
+          const tail = reach * 0.35;
+          const x1 = Math.cos(ang) * tail;
+          const y1 = Math.sin(ang) * tail;
+          const x2 = Math.cos(ang) * reach;
+          const y2 = Math.sin(ang) * reach;
+
+          ctx.strokeStyle = sf.color;
+          ctx.lineWidth = Math.max(1.5, 3.2 * (1 - progress));
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(0.8, 1.5 * (1 - progress));
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2 * 0.92, y2 * 0.92);
+          ctx.stroke();
+        }
+
+        // Razor-sharp diagonal slash lens
+        ctx.rotate(sf.angle);
+        ctx.shadowColor = sf.color;
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = sf.color;
+        ctx.beginPath();
+        ctx.moveTo(-halfLen, 0);
+        ctx.quadraticCurveTo(0, -halfThick, halfLen, 0);
+        ctx.quadraticCurveTo(0, halfThick, -halfLen, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // White-hot inner core lance
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(-halfLen * 0.88, 0);
+        ctx.quadraticCurveTo(0, -halfThick * 0.42, halfLen * 0.88, 0);
+        ctx.quadraticCurveTo(0, halfThick * 0.42, -halfLen * 0.88, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Short perpendicular impact cross-glint
+        const crossLen = halfLen * 0.34;
+        const crossThick = Math.max(1.5, halfThick * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(0, -crossLen);
+        ctx.quadraticCurveTo(crossThick, 0, 0, crossLen);
+        ctx.quadraticCurveTo(-crossThick, 0, 0, -crossLen);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
     // 5. Render Floating Combo Text
     ctx.save();
     for (const t of this.floatingTexts) {
@@ -496,22 +768,37 @@ export class VFXManager2D {
       ctx.restore();
     }
     ctx.restore();
+  }
 
-    // 6. Cinematic Vignette (Darkening during ultimate attacks)
+  /**
+   * Screen-space VFX overlays (ultimate vignette & impact flash) rendered outside camera transform
+   * so they cover the full viewport cleanly with zero world-coordinate clipping.
+   */
+  public renderScreenOverlays(
+    ctx: CanvasRenderingContext2D,
+    viewportW: number,
+    viewportH: number
+  ): void {
     if (this.cinematicVignetteAlpha > 0) {
       ctx.save();
+      const cx = viewportW * 0.5;
+      const cy = viewportH * 0.5;
+      const innerR = Math.min(viewportW, viewportH) * 0.22;
+      const outerR = Math.hypot(viewportW, viewportH) * 0.58;
+      const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, this.cinematicVignetteColor);
       ctx.globalAlpha = this.cinematicVignetteAlpha;
-      ctx.fillStyle = this.cinematicVignetteColor;
-      ctx.fillRect(-2000, -2000, 4000, 4000);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, viewportW, viewportH);
       ctx.restore();
     }
 
-    // 7. Screen Flash
     if (this.flashColor && this.flashAlpha > 0) {
       ctx.save();
       ctx.fillStyle = this.flashColor;
       ctx.globalAlpha = this.flashAlpha;
-      ctx.fillRect(-2000, -2000, 4000, 4000);
+      ctx.fillRect(0, 0, viewportW, viewportH);
       ctx.restore();
     }
   }

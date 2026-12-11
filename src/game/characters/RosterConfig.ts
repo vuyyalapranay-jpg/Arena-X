@@ -1,6 +1,8 @@
 // src/game/characters/RosterConfig.ts
 // COMPREHENSIVE 16-FIGHTER ROSTER SPECIFICATION & COMBAT STATS
 
+import { FightingStyleId } from '../../types';
+
 export type FighterId =
   | 'KAI'
   | 'SHADOW'
@@ -45,6 +47,8 @@ export interface FighterProfile {
   name: string;
   title: string;
   archetype: CombatArchetype;
+  fightingStyle: FightingStyleId;
+  defaultAIPersonality?: 'AGGRESSIVE' | 'DEFENSIVE' | 'TECHNICAL' | 'BALANCED' | 'EXPERT';
   martialArt: string;
   element: string;
   lore: string;
@@ -85,6 +89,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Kai',
     title: 'Crimson Striker',
     archetype: 'ALL_ROUNDER',
+    fightingStyle: 'KARATE',
+    defaultAIPersonality: 'BALANCED',
     martialArt: 'Orthodox Karate & Kickboxing',
     element: 'Radiant Energy',
     lore: 'A disciplined martial artist who channels azure spiritual energy into devastating kinetic strikes.',
@@ -124,6 +130,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Shadow',
     title: 'Shadow Fighter',
     archetype: 'RUSH_DOWN',
+    fightingStyle: 'WEAPON_SPECIALIST',
+    defaultAIPersonality: 'AGGRESSIVE',
     martialArt: 'Ninjutsu & Kenpo',
     element: 'Dark Void',
     lore: 'A silent phantom operative from the underworld wielding deceptive void teleportation and abyssal strikes.',
@@ -163,6 +171,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Blaze',
     title: 'Infernal Brawler',
     archetype: 'STRIKER',
+    fightingStyle: 'MUAY_THAI',
+    defaultAIPersonality: 'AGGRESSIVE',
     martialArt: 'Muay Thai & Lethwei',
     element: 'Combustion Flame',
     lore: 'A fiery street-fighting champion whose elbows and knees ignite with white-hot volcanic embers.',
@@ -202,6 +212,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Frost',
     title: 'Glacial Duelist',
     archetype: 'ZONER',
+    fightingStyle: 'TAEKWONDO',
+    defaultAIPersonality: 'TECHNICAL',
     martialArt: 'Classical Fencing & Cryomancy',
     element: 'Sub-Zero Ice',
     lore: 'An aristocratic duelist from the northern spires who freezes time and space with precise crystalline rapier thrusts.',
@@ -241,6 +253,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Volt',
     title: 'Lightning Striker',
     archetype: 'GLASS_CANNON',
+    fightingStyle: 'BOXING',
+    defaultAIPersonality: 'AGGRESSIVE',
     martialArt: 'Wing Chun & Chain Punching',
     element: 'High-Voltage Electric',
     lore: 'A cybernetically enhanced speed prodigy capable of striking thirty times a second with crackling arc lightning.',
@@ -280,6 +294,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Terra',
     title: 'Earth Titan',
     archetype: 'GRAPPLER',
+    fightingStyle: 'KUNG_FU',
+    defaultAIPersonality: 'DEFENSIVE',
     martialArt: 'Freestyle Wrestling & Sambo',
     element: 'Granite Earth & Seismic',
     lore: 'A towering mountain defender armed with impenetrable stone armor and unshakeable tectonic force.',
@@ -319,6 +335,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Phantom',
     title: 'Ghost Blade',
     archetype: 'COUNTER_PUNCHER',
+    fightingStyle: 'KUNG_FU',
+    defaultAIPersonality: 'EXPERT',
     martialArt: 'Iaijutsu Quick-Draw & Phasing',
     element: 'Ethereal Spectral',
     lore: 'A cursed swordsman caught between realms, unsheathing his ghostly katana only at the moment of impact.',
@@ -358,6 +376,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Ronin',
     title: 'Wandering Blade',
     archetype: 'STRIKER',
+    fightingStyle: 'WEAPON_SPECIALIST',
+    defaultAIPersonality: 'TECHNICAL',
     martialArt: 'Dual Katana Kenjutsu',
     element: 'Razor Wind',
     lore: 'A masterless samurai who wanders ruined lands, slicing through gale winds with twin tempered blades.',
@@ -397,6 +417,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Viper',
     title: 'Venom Assassin',
     archetype: 'RUSH_DOWN',
+    fightingStyle: 'KUNG_FU',
+    defaultAIPersonality: 'AGGRESSIVE',
     martialArt: 'Capoeira & Concealed Daggers',
     element: 'Corrosive Acid & Poison',
     lore: 'An acrobatic assassin whose venom-coated strikes weaken armor and sap fighter stamina over time.',
@@ -436,6 +458,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Titan',
     title: 'Colossus Juggernaut',
     archetype: 'HEAVY_TANK',
+    fightingStyle: 'MUAY_THAI',
+    defaultAIPersonality: 'DEFENSIVE',
     martialArt: 'Heavyweight Boxing & Demolition',
     element: 'Kinetic Shockwave',
     lore: 'An unbreakable cyber-gladiator equipped with hydraulic kinetic gauntlets that shatter concrete.',
@@ -475,6 +499,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Nova',
     title: 'Starlight Vanguard',
     archetype: 'STRIKER',
+    fightingStyle: 'BOXING',
+    defaultAIPersonality: 'BALANCED',
     martialArt: 'Acrobatic Taekwondo & Aerial Flips',
     element: 'Cosmic Starlight',
     lore: 'A stellar guardian whose gravity-defying kicks leave dazzling constellation patterns across the sky.',
@@ -514,6 +540,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Reaper',
     title: 'Soul Harvester',
     archetype: 'ZONER',
+    fightingStyle: 'KICKBOXING',
+    defaultAIPersonality: 'TECHNICAL',
     martialArt: 'Scythe Combat & Dark Arts',
     element: 'Soul Essence Drain',
     lore: 'An enigmatic wanderer wielding a curved soul scythe that cuts through life-force and absorbs enemy health.',
@@ -553,6 +581,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Aether',
     title: 'Celestial Monk',
     archetype: 'ALL_ROUNDER',
+    fightingStyle: 'KICKBOXING',
+    defaultAIPersonality: 'BALANCED',
     martialArt: 'Shaolin Kung Fu & Baguazhang',
     element: 'Pure Divine Light',
     lore: 'An enlightened monk who levitates millimeters above ground, deflecting malice with golden palms of light.',
@@ -592,6 +622,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Ryuzen',
     title: 'Dragon Fist',
     archetype: 'STRIKER',
+    fightingStyle: 'WEAPON_SPECIALIST',
+    defaultAIPersonality: 'BALANCED',
     martialArt: 'Dragon Kung Fu & Ki Blasts',
     element: 'Ancient Dragon Flame',
     lore: 'The sole inheritor of the Dragon Fang clan, whose punches manifest the roaring jaws of an elemental dragon.',
@@ -631,6 +663,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Eclipse',
     title: 'Lunar Knight',
     archetype: 'COUNTER_PUNCHER',
+    fightingStyle: 'KICKBOXING',
+    defaultAIPersonality: 'DEFENSIVE',
     martialArt: 'Zweihander Greatsword Combat',
     element: 'Lunar Gravity',
     lore: 'A disgraced dark knight clad in lunar obsidian armor, swinging a colossal blade with gravitational pull.',
@@ -670,6 +704,8 @@ export const ROSTER_FIGHTERS: Record<FighterId, FighterProfile> = {
     name: 'Zenith',
     title: 'Solar Sovereign',
     archetype: 'ALL_ROUNDER',
+    fightingStyle: 'TAEKWONDO',
+    defaultAIPersonality: 'EXPERT',
     martialArt: 'Solar Kung Fu & Radiance',
     element: 'Solar Flare & Corona',
     lore: 'The guardian of the sun crest whose body glows with 10,000 degrees of solar plasma, incinerating corruption.',

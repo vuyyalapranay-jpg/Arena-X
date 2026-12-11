@@ -11,7 +11,6 @@ import {
   Volume2, 
   VolumeX, 
   Maximize2, 
-  HelpCircle,
   Smartphone,
   Trophy,
   Coins,
@@ -22,8 +21,10 @@ import {
   Zap,
   Crosshair
 } from 'lucide-react';
-import { FighterStats, GameState, MatchState, PlayerId } from '../../types';
+import { FighterStats, GameMode, GameState, MatchState, PlayerId } from '../../types';
 import { FighterId, ROSTER_FIGHTERS } from '../characters/RosterConfig';
+import { ARCADE_LADDER } from '../modes/ArcadeConfig';
+import { StageId } from '../stages/StageConfig';
 import { soundManager } from '../core/SoundManager';
 import { progressionManager } from '../progression/ProgressionManager';
 import { MatchRewards } from '../progression/ProgressionTypes';
@@ -37,11 +38,18 @@ interface FightHUDProps {
   p2Stats: FighterStats;
   matchState: MatchState;
   gameState: GameState;
+  gameMode?: GameMode;
+  stageId?: StageId;
+  isLocal2P?: boolean;
+  arcadeStageIndex?: number;
   fps?: number;
   onPause: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onAdvanceArcade?: () => void;
+  onRestartArcade?: () => void;
   onMainMenu: () => void;
+  onToggleHitboxes?: () => void;
   onTouchInput: (player: PlayerId, action: any, active: boolean) => void;
 }
 
@@ -50,15 +58,23 @@ export const FightHUD: React.FC<FightHUDProps> = ({
   p2Stats,
   matchState,
   gameState,
+  gameMode = 'VERSUS',
+  stageId = 'SHADOW_SUNSET',
+  isLocal2P = false,
+  arcadeStageIndex,
   fps,
   onPause,
   onResume,
   onRestart,
+  onAdvanceArcade,
+  onRestartArcade,
   onMainMenu,
+  onToggleHitboxes,
   onTouchInput,
 }) => {
   const [isMuted, setIsMuted] = useState(false);
   const [showTouchControls, setShowTouchControls] = useState(false);
+  const [showHitboxes, setShowHitboxes] = useState(false);
 
   // Delayed ghost health bar for impactful fighting-game hit feedback (oil-ui & act-combat-design)
   const [p1GhostHealth, setP1GhostHealth] = useState(100);
@@ -67,54 +83,95 @@ export const FightHUD: React.FC<FightHUDProps> = ({
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [hasRecordedMatch, setHasRecordedMatch] = useState(false);
   const resumeBtnRef = useRef<HTMLButtonElement>(null);
+  const matchStartTimeRef = useRef<number>(Date.now());
+  const maxComboRef = useRef<number>(0);
 
-  // Focus management and Escape key handling for Pause Dashboard
+  // Track max combo & match start time
   useEffect(() => {
-    if (gameState !== 'PAUSED') return;
-    
-    // Focus the Resume button when pause modal opens
-    const focusTimer = setTimeout(() => {
-      resumeBtnRef.current?.focus();
-    }, 50);
+    if (gameState === 'INTRO' && matchState.round === 1) {
+      matchStartTimeRef.current = Date.now();
+      maxComboRef.current = 0;
+    }
+  }, [gameState, matchState.round]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        soundManager.playMenuSelect();
-        onResume();
-      }
-    };
+  useEffect(() => {
+    if ((p1Stats.comboCount || 0) > maxComboRef.current) {
+      maxComboRef.current = p1Stats.comboCount || 0;
+    }
+  }, [p1Stats.comboCount]);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      clearTimeout(focusTimer);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [gameState, onResume]);
+  // Global Escape key handling: toggle pause during match & resume from Pause Dashboard
+  useEffect(() => {
+    if (gameState === 'PAUSED') {
+      const focusTimer = setTimeout(() => {
+        resumeBtnRef.current?.focus();
+      }, 50);
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          soundManager.playMenuSelect();
+          onResume();
+        }
+      };
+
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        clearTimeout(focusTimer);
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+
+    if (gameState === 'FIGHTING') {
+      const handlePauseKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          soundManager.playMenuSelect();
+          onPause();
+        }
+      };
+      window.addEventListener('keydown', handlePauseKey);
+      return () => window.removeEventListener('keydown', handlePauseKey);
+    }
+  }, [gameState, onPause, onResume]);
 
   // Auto-record progression on match over
   useEffect(() => {
     if (gameState === 'MATCH_OVER' && !hasRecordedMatch) {
       setHasRecordedMatch(true);
       const isP1Win = matchState.winner === 'P1';
+      const elapsedSeconds = Math.max(5, Math.round((Date.now() - matchStartTimeRef.current) / 1000));
+      const arcadeSpec =
+        gameMode === 'ARCADE' && typeof arcadeStageIndex === 'number'
+          ? ARCADE_LADDER[arcadeStageIndex]
+          : undefined;
+
       const rewards = progressionManager.recordMatchResult({
-        gameMode: 'VERSUS',
+        gameMode: gameMode === 'ARCADE' ? 'VERSUS' : gameMode,
         playerFighter: (p1Stats.name || 'KAI') as any,
         opponentFighter: (p2Stats.name || 'SHADOW') as any,
         opponentName: p2Stats.name || 'SHADOW',
-        stageId: 'ANCIENT_TEMPLE',
+        stageId,
         playerScore: matchState.p1RoundsWon,
         opponentScore: matchState.p2RoundsWon,
-        durationSeconds: 45,
-        isPerfectRound: p1Stats.currentHealth === p1Stats.maxHealth,
-        isUltimateFinisher: isP1Win && matchState.announcement?.includes('ULTIMATE'),
+        durationSeconds: elapsedSeconds,
+        isPerfectRound: isP1Win && p1Stats.currentHealth >= p1Stats.maxHealth,
+        isUltimateFinisher: isP1Win && !!matchState.announcement?.includes('ULTIMATE'),
+        maxCombo: maxComboRef.current,
       });
+
+      if (arcadeSpec && isP1Win) {
+        progressionManager.addCoins(arcadeSpec.bonusCoins);
+        rewards.coinsEarned += arcadeSpec.bonusCoins;
+        rewards.xpEarned += arcadeSpec.bonusXp;
+      }
+
       setMatchRewards(rewards);
     } else if (gameState !== 'MATCH_OVER' && hasRecordedMatch) {
       setHasRecordedMatch(false);
       setMatchRewards(null);
     }
-  }, [gameState, hasRecordedMatch, matchState, p1Stats, p2Stats]);
+  }, [gameState, hasRecordedMatch, matchState, p1Stats, p2Stats, gameMode, stageId, arcadeStageIndex]);
 
   // Auto-detect touch device
   useEffect(() => {
@@ -167,70 +224,141 @@ export const FightHUD: React.FC<FightHUDProps> = ({
   const p2Super = Math.min(100, Math.max(0, p2Stats.superMeter || 0));
   const p1Guard = Math.min(100, Math.max(0, p1Stats.guardMeter ?? 100));
   const p2Guard = Math.min(100, Math.max(0, p2Stats.guardMeter ?? 100));
+  const p1Stamina = Math.min(100, Math.max(0, ((p1Stats.stamina ?? 100) / (p1Stats.maxStamina || 100)) * 100));
+  const p2Stamina = Math.min(100, Math.max(0, ((p2Stats.stamina ?? 100) / (p2Stats.maxStamina || 100)) * 100));
+  const arcadeSpec =
+    gameMode === 'ARCADE' && typeof arcadeStageIndex === 'number'
+      ? ARCADE_LADDER[arcadeStageIndex]
+      : undefined;
+  const p2RoleTag =
+    gameMode === 'TRAINING'
+      ? 'DUMMY'
+      : gameMode === 'ONLINE'
+      ? 'P2'
+      : isLocal2P
+      ? '2P'
+      : arcadeSpec?.isBoss
+      ? 'BOSS'
+      : 'AI';
 
   return (
     <div className="fight-hud-root sf2-hud-root">
 
       {/* ============================================================== */}
       {/* AUTHENTIC SHADOW FIGHT 2 MINIMALIST COMBAT HUD                 */}
-      {/* (Identical layout to user's uploaded reference image)          */}
       {/* ============================================================== */}
       <header className="sf2-minimal-hud-top" aria-label="Combat status">
-        {/* P1 HEALTH BAR (YOU) */}
-        <div className="sf2-bar-container sf2-p1">
-          <div className="sf2-health-track">
-            <div className="sf2-health-ghost" style={{ width: `${p1GhostPercent}%` }} />
-            <div className="sf2-health-fill sf2-p1-fill" style={{ width: `${p1HealthPercent}%` }} />
+        {/* P1 PORTRAIT + HEALTH + SUPER/GUARD METERS */}
+        <div className="sf2-fighter-cluster sf2-cluster-p1">
+          <div className="sf2-portrait-frame p1-portrait">
+            <img
+              src={`/assets/sprites/portraits/portrait_${p1Id.toLowerCase()}.png`}
+              alt={p1Profile.name}
+              className="sf2-portrait-img"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = `/assets/characters_full/${p1Id.toLowerCase()}.png`;
+              }}
+            />
           </div>
-          <div className="sf2-name-row">
-            <span className="sf2-player-label">YOU</span>
-            <div className="sf2-win-dots" title={`YOU rounds won: ${matchState.p1RoundsWon}`}>
-              <span className={`sf2-dot ${matchState.p1RoundsWon >= 1 ? 'dot-won' : ''}`} />
-              <span className={`sf2-dot ${matchState.p1RoundsWon >= 2 ? 'dot-won' : ''}`} />
+          <div className="sf2-bar-container sf2-p1">
+            <div className={`sf2-health-track ${p1HealthPercent <= 25 ? 'sf2-critical' : ''}`}>
+              <div className="sf2-health-ghost" style={{ width: `${p1GhostPercent}%` }} />
+              <div className="sf2-health-fill sf2-p1-fill" style={{ width: `${p1HealthPercent}%` }} />
+            </div>
+            {/* Slim Stamina micro-bar directly beneath health bar */}
+            <div className={`sf2-stamina-track ${p1Stamina <= 20 ? 'sf2-stamina-low' : ''}`} title={`Stamina: ${Math.round(p1Stamina)}%`}>
+              <div className="sf2-stamina-fill sf2-stamina-p1" style={{ width: `${p1Stamina}%` }} />
+            </div>
+            {/* 4-Segment Super & Guard micro-bars */}
+            <div className="sf2-sub-bars">
+              <div className="sf2-super-track" title={`Energy: ${Math.round(p1Super)}%`}>
+                {[0, 1, 2, 3].map((segIdx) => {
+                  const segPct = Math.max(0, Math.min(100, (p1Super - segIdx * 25) * 4));
+                  return (
+                    <div key={segIdx} className={`sf2-super-seg ${segPct >= 100 ? 'seg-full' : ''}`}>
+                      <div
+                        className={`sf2-super-fill sf2-super-p1 ${p1Super >= 100 ? 'sf2-super-max' : ''}`}
+                        style={{ width: `${segPct}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="sf2-guard-track" title={`Guard: ${Math.round(p1Guard)}%`}>
+                <div className="sf2-guard-fill" style={{ width: `${p1Guard}%` }} />
+              </div>
+            </div>
+            <div className="sf2-name-row">
+              <span className="sf2-player-label">{p1Profile.name}</span>
+              <span className="sf2-role-pill p1-role">YOU</span>
+              {p1Super >= 100 && <span className="sf2-burst-ready-tag">BURST READY [V]</span>}
+              <div className="sf2-win-dots" title={`${p1Profile.name} rounds won: ${matchState.p1RoundsWon}`}>
+                <span className={`sf2-dot ${matchState.p1RoundsWon >= 1 ? 'dot-won' : ''}`} />
+                <span className={`sf2-dot ${matchState.p1RoundsWon >= 2 ? 'dot-won' : ''}`} />
+              </div>
             </div>
           </div>
         </div>
 
-        {/* CENTER MATCH CHRONO */}
+        {/* CENTER MATCH CHRONO & ROUND / ARCADE BADGE */}
         <div className="sf2-center-timer">
-          <span className="sf2-timer-digits">
+          <span className="sf2-round-pill">
+            {arcadeSpec ? `STAGE ${arcadeSpec.stageNumber}/8` : `ROUND ${matchState.round}`}
+          </span>
+          <span className={`sf2-timer-digits ${matchState.timeRemaining < 10 ? 'timer-danger' : ''}`}>
             {Math.ceil(matchState.timeRemaining).toString().padStart(2, '0')}
           </span>
         </div>
 
-        {/* P2 HEALTH BAR (SHADOW) */}
-        <div className="sf2-bar-container sf2-p2">
-          <div className="sf2-health-track">
-            <div className="sf2-health-ghost" style={{ width: `${p2GhostPercent}%` }} />
-            <div className="sf2-health-fill sf2-p2-fill" style={{ width: `${p2HealthPercent}%` }} />
-          </div>
-          <div className="sf2-name-row sf2-p2-name">
-            <div className="sf2-win-dots" title={`SHADOW rounds won: ${matchState.p2RoundsWon}`}>
-              <span className={`sf2-dot ${matchState.p2RoundsWon >= 1 ? 'dot-won' : ''}`} />
-              <span className={`sf2-dot ${matchState.p2RoundsWon >= 2 ? 'dot-won' : ''}`} />
+        {/* P2 HEALTH + SUPER/GUARD METERS + PORTRAIT */}
+        <div className="sf2-fighter-cluster sf2-cluster-p2">
+          <div className="sf2-bar-container sf2-p2">
+            <div className={`sf2-health-track ${p2HealthPercent <= 25 ? 'sf2-critical' : ''}`}>
+              <div className="sf2-health-ghost" style={{ width: `${p2GhostPercent}%` }} />
+              <div className="sf2-health-fill sf2-p2-fill" style={{ width: `${p2HealthPercent}%` }} />
             </div>
-            <span className="sf2-player-label">SHADOW</span>
+            <div className={`sf2-stamina-track ${p2Stamina <= 20 ? 'sf2-stamina-low' : ''}`} title={`Stamina: ${Math.round(p2Stamina)}%`}>
+              <div className="sf2-stamina-fill sf2-stamina-p2" style={{ width: `${p2Stamina}%` }} />
+            </div>
+            <div className="sf2-sub-bars sf2-sub-bars-p2">
+              <div className="sf2-guard-track" title={`Guard: ${Math.round(p2Guard)}%`}>
+                <div className="sf2-guard-fill sf2-guard-p2" style={{ width: `${p2Guard}%` }} />
+              </div>
+              <div className="sf2-super-track sf2-super-track-p2" title={`Energy: ${Math.round(p2Super)}%`}>
+                {[0, 1, 2, 3].map((segIdx) => {
+                  const segPct = Math.max(0, Math.min(100, (p2Super - segIdx * 25) * 4));
+                  return (
+                    <div key={segIdx} className={`sf2-super-seg ${segPct >= 100 ? 'seg-full' : ''}`}>
+                      <div
+                        className={`sf2-super-fill sf2-super-p2 ${p2Super >= 100 ? 'sf2-super-max' : ''}`}
+                        style={{ width: `${segPct}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="sf2-name-row sf2-p2-name">
+              <div className="sf2-win-dots" title={`${p2Profile.name} rounds won: ${matchState.p2RoundsWon}`}>
+                <span className={`sf2-dot ${matchState.p2RoundsWon >= 1 ? 'dot-won' : ''}`} />
+                <span className={`sf2-dot ${matchState.p2RoundsWon >= 2 ? 'dot-won' : ''}`} />
+              </div>
+              <span className={`sf2-role-pill ${arcadeSpec?.isBoss ? 'boss-role' : 'p2-role'}`}>{p2RoleTag}</span>
+              <span className="sf2-player-label">{p2Profile.name}</span>
+            </div>
           </div>
-        </div>
-
-        {/* Floating Minimal Controls (Top Right corner) */}
-        <div className="sf2-quick-actions">
-          <button
-            type="button"
-            className="sf2-icon-btn"
-            onClick={toggleMute}
-            title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-          >
-            {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-          </button>
-          <button
-            type="button"
-            className="sf2-icon-btn"
-            onClick={onPause}
-            title="Pause Match (ESC)"
-          >
-            <Pause size={15} />
-          </button>
+          <div className="sf2-portrait-frame p2-portrait">
+            <img
+              src={`/assets/sprites/portraits/portrait_${p2Id.toLowerCase()}.png`}
+              alt={p2Profile.name}
+              className="sf2-portrait-img"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = `/assets/characters_full/${p2Id.toLowerCase()}.png`;
+              }}
+            />
+          </div>
         </div>
       </header>
 
@@ -301,14 +429,6 @@ export const FightHUD: React.FC<FightHUDProps> = ({
         </button>
         <button 
           className="hud-icon-btn" 
-          onClick={onPause} 
-          aria-label="View Combat Commands & Pause"
-          title="Command List / Pause"
-        >
-          <HelpCircle size={15} />
-        </button>
-        <button 
-          className="hud-icon-btn" 
           onClick={() => setShowTouchControls(!showTouchControls)} 
           aria-label="Toggle Touch Controls"
           aria-pressed={showTouchControls}
@@ -316,6 +436,20 @@ export const FightHUD: React.FC<FightHUDProps> = ({
         >
           <Smartphone size={15} />
         </button>
+        {onToggleHitboxes && (
+          <button 
+            className={`hud-icon-btn ${showHitboxes ? 'active-util-btn' : ''}`}
+            onClick={() => {
+              const active = onToggleHitboxes();
+              setShowHitboxes(Boolean(active));
+            }}
+            aria-label="Toggle Hitbox Overlay"
+            aria-pressed={showHitboxes}
+            title="Toggle Hitbox / Hurtbox Debug"
+          >
+            <Crosshair size={15} />
+          </button>
+        )}
         <button 
           className="hud-icon-btn" 
           onClick={toggleFullscreen} 
@@ -327,22 +461,32 @@ export const FightHUD: React.FC<FightHUDProps> = ({
         <button 
           className="hud-icon-btn pause-btn" 
           onClick={onPause} 
-          aria-label="Pause Match"
-          title="Pause Match"
+          aria-label="Pause Match and View Combat Commands"
+          title="Pause / Combat Commands [ESC]"
         >
           <Pause size={15} />
         </button>
       </div>
 
       {/* ============================================================== */}
-      {/* 4. CENTER BANNER ANNOUNCEMENT (ROUND 1, FIGHT!, K.O.)          */}
+      {/* 4. CENTER BANNER ANNOUNCEMENT & COMPACT FIRST STRIKE CALLOUT   */}
       {/* ============================================================== */}
       {matchState.announcement && (
-        <div className="hud-announcement-overlay">
-          <div className="announcement-banner brutalist-banner font-mono">
-            <h1 className="announcement-text">{matchState.announcement}</h1>
+        matchState.announcement === 'FIRST STRIKE!' ? (
+          <div className="hud-callout-badge-wrap" role="status">
+            <div className="hud-callout-badge font-mono">
+              <Zap size={13} />
+              <span>{matchState.announcement}</span>
+              <span className="fs-bonus">+15% SUPER</span>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="hud-announcement-overlay">
+            <div className="announcement-banner brutalist-banner font-mono">
+              <h1 className="announcement-text">{matchState.announcement}</h1>
+            </div>
+          </div>
+        )
       )}
 
       {/* ============================================================== */}
@@ -464,27 +608,43 @@ export const FightHUD: React.FC<FightHUDProps> = ({
                     <span className="move-keys"><kbd>F</kbd> / <kbd>R</kbd></span>
                   </div>
                   <div className="move-row">
-                    <span className="move-name">Kick (Front / Roundhouse)</span>
-                    <span className="move-keys"><kbd>G</kbd></span>
+                    <span className="move-name">Light / Heavy Kick</span>
+                    <span className="move-keys"><kbd>G</kbd> / <kbd>T</kbd></span>
                   </div>
                   <div className="move-row">
                     <span className="move-name">Low Shin Sweep</span>
-                    <span className="move-keys"><kbd>S</kbd> + <kbd>G</kbd></span>
+                    <span className="move-keys"><kbd>S</kbd> + <kbd>T</kbd></span>
                   </div>
                   <div className="move-row">
                     <span className="move-name">Anti-Air Uppercut</span>
-                    <span className="move-keys"><kbd>S</kbd> + <kbd>F</kbd></span>
+                    <span className="move-keys"><kbd>S</kbd> + <kbd>R</kbd></span>
                   </div>
                   <div className="move-row">
-                    <span className="move-name">Guard / Block Defense</span>
+                    <span className="move-name">Guard / Tap Parry</span>
                     <span className="move-keys"><kbd>H</kbd></span>
                   </div>
                   <div className="move-row">
-                    <span className="move-name">Special Technique</span>
-                    <span className="move-keys"><kbd>SPACE</kbd></span>
+                    <span className="move-name">Dodge Left / Right</span>
+                    <span className="move-keys"><kbd>Q</kbd> / <kbd>E</kbd></span>
+                  </div>
+                  <div className="move-row">
+                    <span className="move-name">Clinch / Throw (Close)</span>
+                    <span className="move-keys"><kbd>B</kbd> / <kbd>S</kbd>+<kbd>B</kbd></span>
+                  </div>
+                  <div className="move-row">
+                    <span className="move-name">Backstep / Sprint</span>
+                    <span className="move-keys"><kbd>X</kbd> / <kbd>SHIFT</kbd></span>
+                  </div>
+                  <div className="move-row">
+                    <span className="move-name">Charge Super Meter</span>
+                    <span className="move-keys"><kbd>C</kbd></span>
+                  </div>
+                  <div className="move-row">
+                    <span className="move-name">{p1Profile.specials.special2.name} / Specials (25–30%)</span>
+                    <span className="move-keys"><kbd>SPACE</kbd> (+ <kbd>Dir</kbd>)</span>
                   </div>
                   <div className="move-row highlight-burst">
-                    <span className="move-name">Overdrive Burst (100% Super)</span>
+                    <span className="move-name">{p1Profile.specials.ultimate.name} (100% Super)</span>
                     <span className="move-keys burst-cap"><kbd>V</kbd></span>
                   </div>
                 </div>
@@ -501,7 +661,12 @@ export const FightHUD: React.FC<FightHUDProps> = ({
         <div className="modal-backdrop">
           <div className="match-over-card progression-match-card brutalist-card font-mono" role="dialog" aria-modal="true" aria-labelledby="match-over-heading">
             <div className="winner-crown">
-              <Trophy size={16} /> [ ARENA X CHAMPION ]
+              <Trophy size={16} />{' '}
+              {arcadeSpec
+                ? matchState.winner === 'P1' && arcadeSpec.isBoss
+                  ? '[ ARCADE GRAND CHAMPION! ]'
+                  : `[ ARCADE STAGE ${arcadeSpec.stageNumber} / 8 ]`
+                : '[ ARENA X CHAMPION ]'}
             </div>
             <h2 id="match-over-heading" className={`winner-title ${matchState.winner === 'P1' ? 'p1-winner' : 'p2-winner'}`}>
               {matchState.winner === 'P1' ? `${p1Stats.name} VICTORIOUS!` : `${p2Stats.name} VICTORIOUS!`}
@@ -550,15 +715,37 @@ export const FightHUD: React.FC<FightHUDProps> = ({
 
             <div className="modal-divider" />
             <div className="modal-button-stack">
-              <button 
-                className="arena-btn primary-btn"
-                onClick={() => {
-                  soundManager.playMenuSelect();
-                  onRestart();
-                }}
-              >
-                <RotateCcw size={18} /> REMATCH
-              </button>
+              {gameMode === 'ARCADE' && matchState.winner === 'P1' && arcadeSpec && !arcadeSpec.isBoss && onAdvanceArcade ? (
+                <button
+                  className="arena-btn primary-btn"
+                  onClick={() => {
+                    soundManager.playMenuSelect();
+                    onAdvanceArcade();
+                  }}
+                >
+                  <Zap size={18} /> NEXT CHALLENGER (STAGE {arcadeSpec.stageNumber + 1}/8)
+                </button>
+              ) : gameMode === 'ARCADE' && matchState.winner === 'P1' && arcadeSpec?.isBoss && onRestartArcade ? (
+                <button
+                  className="arena-btn primary-btn"
+                  onClick={() => {
+                    soundManager.playMenuSelect();
+                    onRestartArcade();
+                  }}
+                >
+                  <Trophy size={18} /> NEW ARCADE RUN
+                </button>
+              ) : (
+                <button 
+                  className="arena-btn primary-btn"
+                  onClick={() => {
+                    soundManager.playMenuSelect();
+                    onRestart();
+                  }}
+                >
+                  <RotateCcw size={18} /> {gameMode === 'ARCADE' ? 'CONTINUE (RETRY STAGE)' : 'REMATCH'}
+                </button>
+              )}
               <button 
                 className="arena-btn profile-btn"
                 onClick={() => {

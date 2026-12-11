@@ -2,21 +2,13 @@
 // ARENA X — CONSOLE-GRADE 16-FIGHTER CHARACTER SELECTION SUITE (PHASE 3)
 
 import React, { useState, useEffect } from 'react';
-import { 
-  X, 
-  Swords, 
-  Shield, 
-  Zap, 
-  Target, 
-  Lock, 
-  Coins, 
-  Flame, 
-  Sparkles, 
+import {
+  X,
+  Lock,
+  Coins,
   Star,
-  Crosshair,
-  Award
 } from 'lucide-react';
-import { FighterId, ROSTER_FIGHTERS, FighterProfile } from '../game/characters/RosterConfig';
+import { FighterId, ROSTER_FIGHTERS } from '../game/characters/RosterConfig';
 import { soundManager } from '../game/core/SoundManager';
 import { progressionManager } from '../game/progression/ProgressionManager';
 import { FIGHTER_UNLOCK_CONFIG } from '../game/progression/ProgressionConfig';
@@ -168,7 +160,12 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
               <span className="vs-fighter-p2">2P: {ROSTER_FIGHTERS[selectedP2]?.name}</span>
             </div>
 
-            <button className="stage-modal-close" onClick={onClose} title="Close Selection">
+            <button
+              className="stage-modal-close"
+              onClick={onClose}
+              title="Close Selection"
+              aria-label="Close Character Selection"
+            >
               <X size={20} />
             </button>
           </div>
@@ -208,19 +205,21 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
                       onClick={() => handleCardClick(f.id)}
                       onMouseEnter={() => handleCardHover(f.id)}
                     >
-                      <img
-                        src={`/assets/sprites/portraits/portrait_${f.id.toLowerCase()}.png`}
-                        alt={f.name}
-                        className="roster-card-portrait"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = `/assets/characters_full/${f.id.toLowerCase()}.png`;
-                        }}
-                      />
-                      {!isUnlocked && (
-                        <div className="roster-lock-overlay">
-                          <Lock size={16} color="#ffd700" />
-                        </div>
-                      )}
+                      <div className="roster-portrait-wrap">
+                        <img
+                          src={`/assets/sprites/portraits/portrait_${f.id.toLowerCase()}.png`}
+                          alt={f.name}
+                          className="roster-card-portrait"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = `/assets/characters_full/${f.id.toLowerCase()}.png`;
+                          }}
+                        />
+                        {!isUnlocked && (
+                          <div className="roster-lock-overlay" title="Locked Fighter">
+                            <Lock size={12} color="#ffd700" />
+                          </div>
+                        )}
+                      </div>
                       <div className="roster-card-info">
                         <span className="roster-card-name">{f.name}</span>
                         <span className="roster-card-title">{f.title}</span>
@@ -264,7 +263,7 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
 
               {/* Tags: Archetype, Martial Art, Element */}
               <div className="detail-tags-row">
-                <span className="detail-tag archetype">{currentFighter.archetype}</span>
+                <span className="detail-tag archetype">{currentFighter.archetype.replace(/_/g, ' ')}</span>
                 <span className="detail-tag element" style={{ borderColor: currentFighter.colors.emissive }}>
                   {currentFighter.element}
                 </span>
@@ -298,12 +297,23 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
               {/* Locked / Unlocked Banner */}
               {!isHoveredUnlocked && (
                 <div className="char-select-lock-banner">
-                  <div className="lock-banner-title">
-                    <Lock size={16} /> LOCKED COMBATANT
+                  <div className="lock-banner-info">
+                    <span className="lock-banner-title">
+                      <Lock size={13} /> LOCKED
+                    </span>
+                    <span className="lock-banner-req">
+                      {unlockCfg?.requiredLevel
+                        ? `Lv.${unlockCfg.requiredLevel}`
+                        : unlockCfg?.requiredWins
+                          ? `${unlockCfg.requiredWins} Wins`
+                          : unlockCfg?.requiredRank
+                            ? `${unlockCfg.requiredRank} Rank`
+                            : 'Unlockable'}{' '}
+                      or {unlockCfg?.coinCost.toLocaleString()} AX
+                    </span>
                   </div>
-                  <p className="lock-banner-req">{unlockCfg?.description}</p>
                   <button className="arena-btn primary-btn quick-unlock-btn" onClick={handleUnlockCurrent}>
-                    <Coins size={16} /> UNLOCK FOR {unlockCfg?.coinCost.toLocaleString()} COINS
+                    <Coins size={13} /> UNLOCK • {unlockCfg?.coinCost.toLocaleString()} AX
                   </button>
                 </div>
               )}
@@ -350,7 +360,7 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
 
               {/* Special Moves & Ultimate Attack */}
               <div>
-                <div style={{ fontSize: '11px', color: '#00e5ff', marginBottom: '8px', fontWeight: 700, letterSpacing: '1px' }}>
+                <div className="specials-section-heading">
                   SPECIAL ABILITIES & ULTIMATE
                 </div>
                 <div className="specials-list">

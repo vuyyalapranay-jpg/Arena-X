@@ -1,10 +1,11 @@
 // src/game/2d/SpriteCharacterRenderer2D.ts
 // COMPREHENSIVE 16-FIGHTER 2D OPEN-SOURCE SPRITE ANIMATION RENDERER
 
-import { FighterState, PlayerId } from '../../types';
+import { AttackType, FighterState, FightingStyleId, HitReactionType, PlayerId } from '../../types';
 import { AnimationController } from '../animation/AnimationController';
 import { P1_ANIMATIONS, P2_ANIMATIONS, createHuntressAnimationSet } from '../animation/AnimationConfig';
 import { FighterId, ROSTER_FIGHTERS } from '../characters/RosterConfig';
+import { ShadowSilhouetteRenderer2D } from './ShadowSilhouetteRenderer2D';
 
 export class SpriteCharacterRenderer2D {
   private static imageCache: Map<string, HTMLImageElement> = new Map();
@@ -45,17 +46,7 @@ export class SpriteCharacterRenderer2D {
     groundY: number,
     jumpOffsetY: number
   ): void {
-    const jumpHeight = Math.max(0, -jumpOffsetY);
-    const shadowScale = Math.max(0.35, 1.0 - jumpHeight / 500);
-    const shadowAlpha = Math.max(0.18, 0.72 - jumpHeight / 600);
-
-    ctx.save();
-    ctx.translate(worldX, groundY);
-    ctx.fillStyle = `rgba(5, 8, 15, ${shadowAlpha})`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 85 * shadowScale, 22 * shadowScale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ShadowSilhouetteRenderer2D.renderShadow(ctx, worldX, groundY, jumpOffsetY);
   }
 
   /**
@@ -63,6 +54,55 @@ export class SpriteCharacterRenderer2D {
    * smooth sprite playback, custom element auras, and hit effects.
    */
   public static renderAnimatedFighter(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    animController: AnimationController,
+    facing: 1 | -1,
+    id: PlayerId,
+    superMeter = 0,
+    isHitFlashing = false,
+    state: FighterState = 'IDLE',
+    fighterId?: string,
+    telemetry?: {
+      vx?: number;
+      vy?: number;
+      currentAttackType?: AttackType | null;
+      attackProgress?: number;
+      animTime?: number;
+      dt?: number;
+      isGrounded?: boolean;
+      groundY?: number;
+      fightingStyle?: FightingStyleId;
+      hitReaction?: HitReactionType;
+    }
+  ): void {
+    const rawId = (fighterId || (id === 'P1' ? 'KAI' : 'SHADOW')).toUpperCase() as FighterId;
+
+    // Render sleek 60fps articulated Shadow Fight 2 silhouette instead of pixelated sprite blobs
+    ShadowSilhouetteRenderer2D.renderFighter(ctx, {
+      id,
+      fighterId: rawId,
+      x,
+      y,
+      groundY: telemetry?.groundY ?? 560,
+      facing,
+      vx: telemetry?.vx ?? 0,
+      vy: telemetry?.vy ?? 0,
+      state,
+      currentAttackType: telemetry?.currentAttackType ?? null,
+      attackProgress: telemetry?.attackProgress ?? 0,
+      animTime: telemetry?.animTime ?? animController.animTime,
+      superMeter,
+      isHitFlashing,
+      isGrounded: telemetry?.isGrounded ?? true,
+      dt: telemetry?.dt ?? 1 / 60,
+      fightingStyle: telemetry?.fightingStyle ?? ROSTER_FIGHTERS[rawId]?.fightingStyle,
+      hitReaction: telemetry?.hitReaction,
+    });
+  }
+
+  public static renderLegacySpriteFighter(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,

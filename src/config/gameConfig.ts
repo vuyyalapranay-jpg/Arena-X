@@ -65,5 +65,7 @@ export const GAME_CONFIG = {
     showHitboxes: false,
     showControlsOverlay: true,
     enableTouchControls: false,
+    aiDifficulty: 'NORMAL',
+    isLocal2P: false,
   } as GameSettings,
 };

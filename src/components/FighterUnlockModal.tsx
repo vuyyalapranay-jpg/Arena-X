@@ -3,7 +3,7 @@
 // Inspired by fighting game unlock splashes (My Hero One's Justice / Guilty Gear style)
 
 import React, { useEffect } from 'react';
-import { Sparkles, Swords, Check } from 'lucide-react';
+import { Sparkles, Check } from 'lucide-react';
 import { FighterId, ROSTER_FIGHTERS } from '../game/characters/RosterConfig';
 import { soundManager } from '../game/core/SoundManager';
 

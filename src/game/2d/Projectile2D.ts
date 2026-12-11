@@ -23,6 +23,7 @@ export class Projectile2D {
   public owner: PlayerId;
   public type: ProjectileType;
   public direction: 1 | -1;
+  public customColor?: string;
   public lifetime = 2.2;
   public age = 0;
   public isDestroyed = false;
@@ -34,13 +35,15 @@ export class Projectile2D {
     y: number,
     direction: 1 | -1,
     owner: PlayerId,
-    type: ProjectileType
+    type: ProjectileType,
+    customColor?: string
   ) {
     this.x = x;
     this.y = y;
     this.direction = direction;
     this.owner = owner;
     this.type = type;
+    this.customColor = customColor;
 
     // Fast dynamic projectile speeds
     if (type === 'BLUE_WAVE') {
@@ -91,7 +94,11 @@ export class Projectile2D {
       ctx.save();
       ctx.globalAlpha = Math.max(0, pt.alpha * 0.5);
       const trailGrad = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, pt.radius);
-      if (this.type === 'BLUE_WAVE') {
+      if (this.customColor) {
+        trailGrad.addColorStop(0, '#ffffff');
+        trailGrad.addColorStop(0.45, this.customColor);
+        trailGrad.addColorStop(1, 'transparent');
+      } else if (this.type === 'BLUE_WAVE') {
         trailGrad.addColorStop(0, '#ffffff');
         trailGrad.addColorStop(0.4, '#00e5ff');
         trailGrad.addColorStop(1, 'transparent');
@@ -121,10 +128,11 @@ export class Projectile2D {
       ctx.scale(this.direction, 1);
 
       // Outer plasma aura
+      const waveColor = this.customColor || '#00e5ff';
       const auraGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 42);
       auraGrad.addColorStop(0, '#ffffff');
-      auraGrad.addColorStop(0.35, '#00e5ff');
-      auraGrad.addColorStop(0.75, '#0052cc');
+      auraGrad.addColorStop(0.35, waveColor);
+      auraGrad.addColorStop(0.75, this.customColor ? '#111827' : '#0052cc');
       auraGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = auraGrad;
       ctx.beginPath();
@@ -133,7 +141,7 @@ export class Projectile2D {
 
       // Sharp Anime Crescent Arc
       ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = '#00f0ff';
+      ctx.shadowColor = waveColor;
       ctx.shadowBlur = 18;
       ctx.beginPath();
       ctx.ellipse(10, 0, 18, 36, 0, -Math.PI / 2, Math.PI / 2, false);

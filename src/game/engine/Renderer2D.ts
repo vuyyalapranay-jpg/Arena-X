@@ -39,6 +39,10 @@ export class Renderer2D {
     const ctx = this.ctx;
     const cam = this.camera;
 
+    const visibleBounds = cam.getVisibleWorldBounds(viewportW, viewportH);
+    const hudMarginPx = viewportH <= 520 ? 128 : 138;
+    vfx.setSafeMinWorldY(visibleBounds.minY + hudMarginPx / Math.max(0.5, cam.zoom));
+
     // ==============================================================
     // LAYER 1: SKY (FULLSCREEN SCREEN-SPACE MIDNIGHT ATMOSPHERE)
     // ==============================================================
@@ -56,10 +60,7 @@ export class Renderer2D {
     // ==============================================================
     // LAYERS 2-6: ENVIRONMENTAL STAGE & ARENA FLOOR (CINEMATIC DEPTH)
     // ==============================================================
-    ctx.save();
-    ctx.filter = 'brightness(0.84) contrast(0.96) saturate(0.9)';
     arena.renderBackground(ctx, cam.x, cam.y, cam.zoom, viewportW, viewportH);
-    ctx.restore();
 
     // ==============================================================
     // LAYER 7: GROUND SHADOWS (DECOUPLED AT GROUND PLANE groundY = 560)
@@ -94,8 +95,9 @@ export class Renderer2D {
     ctx.restore();
 
     // ==============================================================
-    // LAYER 10: HUD & SCREEN-SPACE OVERLAYS ARE HANDLED BY REACT UI
+    // LAYER 10: SCREEN-SPACE VFX OVERLAYS (FLASHES & VIGNETTES) & REACT HUD
     // ==============================================================
+    vfx.renderScreenOverlays(ctx, viewportW, viewportH);
   }
 
   private renderDebugCollision(

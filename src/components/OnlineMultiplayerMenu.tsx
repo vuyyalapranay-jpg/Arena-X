@@ -1,7 +1,7 @@
 // src/components/OnlineMultiplayerMenu.tsx
 // PREMIUM ANIME-INSPIRED MULTIPLAYER SUITE FOR ARENA X (2XKO & UNDER NIGHT AESTHETICS)
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Zap,
   Globe,
@@ -19,13 +19,30 @@ import {
   AlertCircle,
   Clock,
   Wifi,
+  WifiOff,
   Radio,
+  Server,
+  Shield,
 } from 'lucide-react';
 import { multiplayerClient, ConnectionStatus } from '../multiplayer/MultiplayerClient';
 import { RoomMetadata, OnlineCharacter, FullRoomSnapshot } from '../../server/types';
 import { soundManager } from '../game/core/SoundManager';
 import { StageSelectModal } from './StageSelectModal';
 import { StageId } from '../game/stages/StageConfig';
+import { ROSTER_FIGHTERS } from '../game/characters/RosterConfig';
+import { progressionManager } from '../game/progression/ProgressionManager';
+
+const NETPLAY_ROSTER: OnlineCharacter[] = ['KAI', 'SHADOW'];
+
+const getServerHttpBaseUrl = (): string => {
+  const envUrl = (import.meta as any).env?.VITE_MULTIPLAYER_SERVER_URL;
+  if (envUrl) return String(envUrl).replace(/^ws/, 'http').replace(/\/$/, '');
+  if (typeof window !== 'undefined') {
+    const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    return `${proto}//${window.location.hostname}:2567`;
+  }
+  return 'http://127.0.0.1:2567';
+};
 
 interface OnlineMultiplayerMenuProps {
   onBackToMainMenu: () => void;
@@ -50,7 +67,10 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('DISCONNECTED');
   const [publicRooms, setPublicRooms] = useState<RoomMetadata[]>([]);
   const [isLoadingRooms, setIsLoadingRooms] = useState(false);
+  const [serverOffline, setServerOffline] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [profile, setProfile] = useState(() => progressionManager.getProfile());
+  const roomsAbortRef = useRef<AbortController | null>(null);
 
   // Form states
   const [roomNameInput, setRoomNameInput] = useState('CYBER ARENA');
@@ -68,6 +88,11 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [snapshot, setSnapshot] = useState<FullRoomSnapshot | null>(null);
   const [showStageModal, setShowStageModal] = useState(false);
+
+  useEffect(() => {
+    const unsubProfile = progressionManager.subscribe((updated) => setProfile({ ...updated }));
+    return unsubProfile;
+  }, []);
 
   // Save player name
   const handleNameChange = (newName: string) => {
@@ -111,6 +136,7 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
 
     const unsubError = multiplayerClient.onError((err) => {
       setErrorMessage(err);
+      setView((currView) => (currView === 'MATCHMAKING' ? 'ONLINE_MENU' : currView));
       soundManager.playBlockClank();
     });
 
@@ -131,27 +157,80 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
     }
   }, [initialRoomCode]);
 
-  // Refresh public rooms list
-  const refreshPublicRooms = async () => {
+  // Refresh public rooms list with bounded 2000ms AbortController timeout
+  const refreshPublicRooms = useCallback(async (): Promise<boolean> => {
+    if (roomsAbortRef.current) {
+      roomsAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    roomsAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 2000);
+
     setIsLoadingRooms(true);
     setErrorMessage(null);
     try {
-      const rooms = await multiplayerClient.fetchPublicRooms();
-      setPublicRooms(rooms);
-    } catch (err: any) {
-      setErrorMessage('Could not connect to multiplayer server');
+      const res = await fetch(`${getServerHttpBaseUrl()}/api/rooms`, {
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setPublicRooms(Array.isArray(data.rooms) ? data.rooms : []);
+      setServerOffline(false);
+      return true;
+    } catch {
+      if (controller.signal.aborted && roomsAbortRef.current !== controller) {
+        return false;
+      }
+      setPublicRooms([]);
+      setServerOffline(true);
+      setErrorMessage('Netplay server (:2567) is offline or unreachable.');
+      return false;
     } finally {
+      window.clearTimeout(timeoutId);
       setIsLoadingRooms(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (view === 'PUBLIC_ROOMS') {
-      refreshPublicRooms();
-      const interval = setInterval(refreshPublicRooms, 5000);
-      return () => clearInterval(interval);
+    if (view !== 'PUBLIC_ROOMS') {
+      if (roomsAbortRef.current) {
+        roomsAbortRef.current.abort();
+        roomsAbortRef.current = null;
+      }
+      return;
     }
-  }, [view]);
+
+    let cancelled = false;
+    let interval: number | null = null;
+
+    const runInitialAndSchedule = async () => {
+      const ok = await refreshPublicRooms();
+      if (!cancelled && ok) {
+        interval = window.setInterval(async () => {
+          const pollOk = await refreshPublicRooms();
+          if (!pollOk && interval !== null) {
+            window.clearInterval(interval);
+            interval = null;
+          }
+        }, 5000);
+      }
+    };
+
+    runInitialAndSchedule();
+
+    return () => {
+      cancelled = true;
+      if (interval !== null) {
+        window.clearInterval(interval);
+      }
+      if (roomsAbortRef.current) {
+        roomsAbortRef.current.abort();
+        roomsAbortRef.current = null;
+      }
+    };
+  }, [view, refreshPublicRooms]);
 
   // Matchmaking timer effect
   useEffect(() => {
@@ -269,6 +348,9 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
   const p1 = snapshot?.p1;
   const p2 = snapshot?.p2;
   const isBothReady = !!(p1?.isReady && p2?.isReady && p1?.isConnected && p2?.isConnected);
+  const favFighter = ROSTER_FIGHTERS[profile.favoriteFighter] || ROSTER_FIGHTERS.KAI;
+  const p1Fighter = ROSTER_FIGHTERS[p1?.character || 'KAI'];
+  const p2Fighter = p2 ? ROSTER_FIGHTERS[p2.character || 'SHADOW'] : null;
 
   return (
     <div className="online-multiplayer-container">
@@ -302,7 +384,7 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
 
         {/* Global Player Name Tag */}
         <div className="header-right">
-          <div className="player-tag-pill">
+          <div className="online-player-tag-pill">
             <span className="label">FIGHTER TAG:</span>
             <input
               type="text"
@@ -331,107 +413,185 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
         </div>
       )}
 
-      {/* VIEW 1: ONLINE PLAY MAIN MENU (2XKO Aesthetic) */}
+      {/* VIEW 1: ONLINE PLAY MAIN MENU (2-Column ARENA X Netplay Hub) */}
       {view === 'ONLINE_MENU' && (
         <div className="online-menu-view">
-          <div className="online-hero-text">
-            <h1 className="hero-title">
-              ONLINE <span className="highlight-magenta">COMBAT</span>
-            </h1>
-            <p className="hero-sub">
-              Zero-latency real-time 2.5D anime fighting over authoritative WebSockets
+          <div className="online-menu-left">
+            <div className="online-hero-text">
+              <h1 className="hero-title">
+                ONLINE <span className="highlight-magenta">COMBAT</span>
+              </h1>
+              <p className="hero-sub">
+                Authoritative 60Hz 2.5D combat over real-time WebSockets
+              </p>
+            </div>
+
+            <div className="online-buttons-stack">
+              {/* 1. Quick Match */}
+              <button
+                className="online-action-btn quick-match-btn"
+                onMouseEnter={() => soundManager.playMenuHover()}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  handleStartQuickMatch();
+                }}
+              >
+                <div className="btn-angled-cut" />
+                <Zap className="btn-icon" size={24} />
+                <div className="btn-content">
+                  <span className="btn-primary-text">QUICK MATCH</span>
+                  <span className="btn-sub-text">Jump instantly into combat against open challenger</span>
+                </div>
+                <div className="neon-edge-glow" />
+              </button>
+
+              {/* 2. Public Rooms */}
+              <button
+                className="online-action-btn standard-online-btn"
+                onMouseEnter={() => soundManager.playMenuHover()}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  setView('PUBLIC_ROOMS');
+                }}
+              >
+                <div className="btn-angled-cut" />
+                <Globe className="btn-icon" size={22} />
+                <div className="btn-content">
+                  <span className="btn-primary-text">PUBLIC ROOMS</span>
+                  <span className="btn-sub-text">Browse and join active lobbies hosted by other players</span>
+                </div>
+              </button>
+
+              {/* 3. Create Room */}
+              <button
+                className="online-action-btn standard-online-btn"
+                onMouseEnter={() => soundManager.playMenuHover()}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  setIsPrivateInput(false);
+                  setView('CREATE_ROOM');
+                }}
+              >
+                <div className="btn-angled-cut" />
+                <PlusCircle className="btn-icon" size={22} />
+                <div className="btn-content">
+                  <span className="btn-primary-text">CREATE ROOM</span>
+                  <span className="btn-sub-text">Host a custom public or private combat lobby</span>
+                </div>
+              </button>
+
+              {/* 4. Join By Code */}
+              <button
+                className="online-action-btn standard-online-btn"
+                onMouseEnter={() => soundManager.playMenuHover()}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  setView('JOIN_CODE');
+                }}
+              >
+                <div className="btn-angled-cut" />
+                <KeyRound className="btn-icon" size={22} />
+                <div className="btn-content">
+                  <span className="btn-primary-text">JOIN BY CODE</span>
+                  <span className="btn-sub-text">Connect directly to a private room via AX-XXXX code</span>
+                </div>
+              </button>
+
+              {/* 5. Private Rooms / Friend Invite */}
+              <button
+                className="online-action-btn standard-online-btn"
+                onMouseEnter={() => soundManager.playMenuHover()}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  setIsPrivateInput(true);
+                  setView('CREATE_ROOM');
+                }}
+              >
+                <div className="btn-angled-cut" />
+                <Lock className="btn-icon" size={22} />
+                <div className="btn-content">
+                  <span className="btn-primary-text">PRIVATE DUEL</span>
+                  <span className="btn-sub-text">Unlisted lobby with invite link &amp; optional password</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <aside className="online-status-panel" aria-label="Netplay Telemetry and Challenger Dossier">
+            <div className="status-panel-header">
+              <div className="status-panel-kicker">
+                <Server size={14} aria-hidden="true" />
+                <span>NETPLAY TELEMETRY</span>
+              </div>
+              <span className="endpoint-pill">WS :2567</span>
+            </div>
+
+            <div className="challenger-dossier-card">
+              <img
+                src={`/assets/sprites/portraits/portrait_${favFighter.id.toLowerCase()}.png`}
+                alt={favFighter.name}
+                className="dossier-portrait"
+              />
+              <div className="dossier-meta">
+                <span className="dossier-label">ACTIVE CHALLENGER</span>
+                <strong className="dossier-tag">{playerNameInput || 'FIGHTER'}</strong>
+                <div className="dossier-badges">
+                  <span className="dossier-rank-pill">{profile.rankTier} • {profile.rankPoints} RP</span>
+                  <span className="dossier-fighter-pill">
+                    {favFighter.name} · {favFighter.archetype.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="netcode-specs-grid">
+              <div className="netcode-spec-box">
+                <span className="spec-val">60Hz</span>
+                <span className="spec-lbl">SIM TICK</span>
+              </div>
+              <div className="netcode-spec-box">
+                <span className="spec-val">30Hz</span>
+                <span className="spec-lbl">SNAPSHOT</span>
+              </div>
+              <div className="netcode-spec-box">
+                <span className="spec-val">15s</span>
+                <span className="spec-lbl">RECONNECT</span>
+              </div>
+              <div className="netcode-spec-box">
+                <span className="spec-val">AX-CODE</span>
+                <span className="spec-lbl">INVITES</span>
+              </div>
+            </div>
+
+            <div className="ranked-pool-strip">
+              <div className="ranked-pool-header">
+                <Shield size={13} aria-hidden="true" />
+                <span>RANKED NETPLAY POOL</span>
+              </div>
+              <div className="ranked-pool-fighters">
+                {NETPLAY_ROSTER.map((fid) => {
+                  const f = ROSTER_FIGHTERS[fid];
+                  return (
+                    <div key={fid} className="ranked-pool-chip">
+                      <img
+                        src={`/assets/sprites/portraits/portrait_${fid.toLowerCase()}.png`}
+                        alt={f.name}
+                        className="ranked-pool-avatar"
+                      />
+                      <div className="ranked-pool-text">
+                        <strong>{f.name.toUpperCase()}</strong>
+                        <span>{f.element}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <p className="status-panel-footnote">
+              Host rooms appear in Public Rooms, or generate an unlisted AX-XXXX invite link for private 1v1 sets.
             </p>
-          </div>
-
-          <div className="online-buttons-stack">
-            {/* 1. Quick Match */}
-            <button
-              className="online-action-btn quick-match-btn"
-              onMouseEnter={() => soundManager.playMenuHover()}
-              onClick={() => {
-                soundManager.playMenuSelect();
-                handleStartQuickMatch();
-              }}
-            >
-              <div className="btn-angled-cut" />
-              <Zap className="btn-icon" size={26} />
-              <div className="btn-content">
-                <span className="btn-primary-text">QUICK MATCH</span>
-                <span className="btn-sub-text">Jump instantly into combat against open challenger</span>
-              </div>
-              <div className="neon-edge-glow" />
-            </button>
-
-            {/* 2. Public Rooms */}
-            <button
-              className="online-action-btn standard-online-btn"
-              onMouseEnter={() => soundManager.playMenuHover()}
-              onClick={() => {
-                soundManager.playMenuSelect();
-                setView('PUBLIC_ROOMS');
-              }}
-            >
-              <div className="btn-angled-cut" />
-              <Globe className="btn-icon" size={24} />
-              <div className="btn-content">
-                <span className="btn-primary-text">PUBLIC ROOMS</span>
-                <span className="btn-sub-text">Browse and join active lobbies hosted by other players</span>
-              </div>
-            </button>
-
-            {/* 3. Create Room */}
-            <button
-              className="online-action-btn standard-online-btn"
-              onMouseEnter={() => soundManager.playMenuHover()}
-              onClick={() => {
-                soundManager.playMenuSelect();
-                setIsPrivateInput(false);
-                setView('CREATE_ROOM');
-              }}
-            >
-              <div className="btn-angled-cut" />
-              <PlusCircle className="btn-icon" size={24} />
-              <div className="btn-content">
-                <span className="btn-primary-text">CREATE ROOM</span>
-                <span className="btn-sub-text">Host a custom public or private combat lobby</span>
-              </div>
-            </button>
-
-            {/* 4. Join By Code */}
-            <button
-              className="online-action-btn standard-online-btn"
-              onMouseEnter={() => soundManager.playMenuHover()}
-              onClick={() => {
-                soundManager.playMenuSelect();
-                setView('JOIN_CODE');
-              }}
-            >
-              <div className="btn-angled-cut" />
-              <KeyRound className="btn-icon" size={24} />
-              <div className="btn-content">
-                <span className="btn-primary-text">JOIN BY CODE</span>
-                <span className="btn-sub-text">Directly connect to a private room via 6-digit invitation code</span>
-              </div>
-            </button>
-
-            {/* 5. Private Rooms / Friend Invite */}
-            <button
-              className="online-action-btn standard-online-btn"
-              onMouseEnter={() => soundManager.playMenuHover()}
-              onClick={() => {
-                soundManager.playMenuSelect();
-                setIsPrivateInput(true);
-                setView('CREATE_ROOM');
-              }}
-            >
-              <div className="btn-angled-cut" />
-              <Lock className="btn-icon" size={24} />
-              <div className="btn-content">
-                <span className="btn-primary-text">PRIVATE DUEL</span>
-                <span className="btn-sub-text">Create unlisted lobby with invite link & password for friends</span>
-              </div>
-            </button>
-          </div>
+          </aside>
         </div>
       )}
 
@@ -446,7 +606,7 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
             <div className="view-actions">
               <button
                 className="refresh-btn"
-                onClick={refreshPublicRooms}
+                onClick={() => { void refreshPublicRooms(); }}
                 disabled={isLoadingRooms}
               >
                 <RefreshCw className={isLoadingRooms ? 'spin-icon' : ''} size={16} />
@@ -471,6 +631,37 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
               <div className="room-empty-state">
                 <RefreshCw className="spin-icon" size={32} />
                 <p>Querying active matchmaking servers...</p>
+              </div>
+            ) : serverOffline ? (
+              <div className="room-offline-card">
+                <WifiOff size={38} className="offline-icon" />
+                <h3>NETPLAY SERVER OFFLINE</h3>
+                <p>
+                  Could not reach the local ARENA X WebSocket lobby server on port <code>:2567</code>.
+                </p>
+                <span className="hint">
+                  Start the multiplayer backend with <code>npm run server</code>, then scan again.
+                </span>
+                <div className="offline-card-actions">
+                  <button
+                    className="host-first-btn"
+                    onClick={() => {
+                      soundManager.playMenuSelect();
+                      void refreshPublicRooms();
+                    }}
+                  >
+                    SCAN PUBLIC ROOMS
+                  </button>
+                  <button
+                    className="refresh-btn"
+                    onClick={() => {
+                      soundManager.playMenuSelect();
+                      setView('ONLINE_MENU');
+                    }}
+                  >
+                    RETURN TO MENU
+                  </button>
+                </div>
               </div>
             ) : publicRooms.length === 0 ? (
               <div className="room-empty-state">
@@ -561,7 +752,7 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
               <div className="toggle-group">
                 <button
                   type="button"
-                  className={`toggle-btn ${!isPrivateInput ? 'active' : ''}`}
+                  className={`online-toggle-btn ${!isPrivateInput ? 'active' : ''}`}
                   onClick={() => setIsPrivateInput(false)}
                 >
                   <Globe size={16} />
@@ -569,7 +760,7 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
                 </button>
                 <button
                   type="button"
-                  className={`toggle-btn ${isPrivateInput ? 'active' : ''}`}
+                  className={`online-toggle-btn ${isPrivateInput ? 'active' : ''}`}
                   onClick={() => setIsPrivateInput(true)}
                 >
                   <Lock size={16} />
@@ -750,9 +941,17 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
               </div>
 
               <div className="fighter-portrait-wrapper">
-                <div className={`portrait-silhouette ${p1?.character === 'KAI' ? 'kai-bg' : 'shadow-bg'}`}>
-                  <div className="character-avatar-large">
-                    {p1?.character === 'KAI' ? '⚡ KAI' : '🌑 SHADOW'}
+                <div className={`portrait-silhouette ${p1Fighter.id === 'KAI' ? 'kai-bg' : 'shadow-bg'}`}>
+                  <img
+                    src={`/assets/sprites/portraits/portrait_${p1Fighter.id.toLowerCase()}.png`}
+                    alt={p1Fighter.name}
+                    className="lobby-fighter-portrait"
+                  />
+                  <div className="lobby-portrait-meta">
+                    <span className="lobby-fighter-code">{p1Fighter.name.toUpperCase()}</span>
+                    <span className="lobby-fighter-sub">
+                      {p1Fighter.title} · {p1Fighter.archetype.replace(/_/g, ' ')}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -760,7 +959,7 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
               <div className="fighter-info-block">
                 <h3 className="fighter-slot-name">{p1?.name || 'WAITING FOR PLAYER...'}</h3>
                 <span className="fighter-style-tag">
-                  {p1?.character === 'KAI' ? 'CELESTIAL BLUE ENERGY' : 'DARK VOID STRIKER'}
+                  {p1Fighter.element.toUpperCase()} · {p1Fighter.martialArt.toUpperCase()}
                 </span>
 
                 <div className="slot-ready-status">
@@ -780,25 +979,33 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
 
               {/* Character selection buttons if local player */}
               {mySlot === 'P1' && (
-                <div className="character-select-selector">
-                  <button
-                    className={`char-choice-btn ${p1?.character === 'KAI' ? 'active-choice' : ''}`}
-                    onClick={() => {
-                      soundManager.playMenuSelect();
-                      multiplayerClient.selectCharacter('KAI');
-                    }}
-                  >
-                    KAI
-                  </button>
-                  <button
-                    className={`char-choice-btn ${p1?.character === 'SHADOW' ? 'active-choice' : ''}`}
-                    onClick={() => {
-                      soundManager.playMenuSelect();
-                      multiplayerClient.selectCharacter('SHADOW');
-                    }}
-                  >
-                    SHADOW
-                  </button>
+                <div className="lobby-roster-selector">
+                  <span className="lobby-roster-caption">RANKED NETPLAY ROSTER</span>
+                  <div className="character-select-selector">
+                    {NETPLAY_ROSTER.map((charId) => {
+                      const f = ROSTER_FIGHTERS[charId];
+                      return (
+                        <button
+                          key={charId}
+                          className={`char-choice-btn ${p1?.character === charId ? 'active-choice' : ''}`}
+                          onClick={() => {
+                            soundManager.playMenuSelect();
+                            multiplayerClient.selectCharacter(charId);
+                          }}
+                        >
+                          <img
+                            src={`/assets/sprites/portraits/portrait_${charId.toLowerCase()}.png`}
+                            alt={f.name}
+                            className="choice-mini-portrait"
+                          />
+                          <span className="choice-meta">
+                            <strong>{charId}</strong>
+                            <small>{f.element}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -807,33 +1014,18 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
             <div className="lobby-vs-divider">
               <div className="vs-circle">VS</div>
               <button
-                className="vs-stage-btn"
+                className={`vs-stage-btn ${isHost ? 'is-host' : ''}`}
                 onClick={() => isHost && setShowStageModal(true)}
-                title={isHost ? "Click to change battle arena" : "Stage selected by Host"}
-                style={{
-                  background: 'rgba(10, 16, 28, 0.75)',
-                  border: isHost ? '1px solid #00e5ff' : '1px solid rgba(255, 255, 255, 0.2)',
-                  borderRadius: '4px',
-                  padding: '0.35rem 0.75rem',
-                  cursor: isHost ? 'pointer' : 'default',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginTop: '0.5rem',
-                }}
+                title={isHost ? 'Click to change battle arena' : 'Stage selected by Host'}
               >
-                <span className="vs-stage-text" style={{ color: isHost ? '#00e5ff' : '#ffffff', fontWeight: 800 }}>
+                <span className="vs-stage-text">
                   STAGE: {snapshot?.match.stage ? snapshot.match.stage.replace(/_/g, ' ') : 'ANCIENT TEMPLE'}
                 </span>
-                {isHost && (
-                  <span style={{ fontSize: '0.7rem', background: '#00e5ff', color: '#000', padding: '1px 5px', borderRadius: '3px', fontWeight: 900 }}>
-                    CHANGE
-                  </span>
-                )}
+                {isHost && <span className="vs-stage-change-pill">CHANGE</span>}
               </button>
             </div>
 
-            {/* --- PLAYER 2 (Right / Purple Accent) --- */}
+            {/* --- PLAYER 2 (Right / Crimson-Violet Accent) --- */}
             <div className={`fighter-slot-panel p2-panel ${mySlot === 'P2' ? 'my-slot' : ''}`}>
               <div className="panel-badge purple-badge">
                 <span>PLAYER 2</span>
@@ -841,17 +1033,36 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
               </div>
 
               <div className="fighter-portrait-wrapper">
-                <div className={`portrait-silhouette ${p2?.character === 'KAI' ? 'kai-bg' : 'shadow-bg'}`}>
-                  <div className="character-avatar-large">
-                    {p2 ? (p2.character === 'KAI' ? '⚡ KAI' : '🌑 SHADOW') : 'WAITING...'}
+                {p2 && p2Fighter ? (
+                  <div className={`portrait-silhouette ${p2Fighter.id === 'KAI' ? 'kai-bg' : 'shadow-bg'}`}>
+                    <img
+                      src={`/assets/sprites/portraits/portrait_${p2Fighter.id.toLowerCase()}.png`}
+                      alt={p2Fighter.name}
+                      className="lobby-fighter-portrait"
+                    />
+                    <div className="lobby-portrait-meta">
+                      <span className="lobby-fighter-code">{p2Fighter.name.toUpperCase()}</span>
+                      <span className="lobby-fighter-sub">
+                        {p2Fighter.title} · {p2Fighter.archetype.replace(/_/g, ' ')}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="portrait-silhouette empty-slot-bg">
+                    <div className="lobby-empty-challenger">
+                      <Users size={36} aria-hidden="true" />
+                      <span>AWAITING CHALLENGER</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="fighter-info-block">
                 <h3 className="fighter-slot-name">{p2?.name || 'WAITING FOR CHALLENGER...'}</h3>
                 <span className="fighter-style-tag">
-                  {p2 ? (p2.character === 'KAI' ? 'CELESTIAL BLUE ENERGY' : 'DARK VOID STRIKER') : 'SLOT OPEN'}
+                  {p2 && p2Fighter
+                    ? `${p2Fighter.element.toUpperCase()} · ${p2Fighter.martialArt.toUpperCase()}`
+                    : 'SLOT OPEN'}
                 </span>
 
                 <div className="slot-ready-status">
@@ -876,25 +1087,33 @@ export const OnlineMultiplayerMenu: React.FC<OnlineMultiplayerMenuProps> = ({
 
               {/* Character selection buttons if local player */}
               {mySlot === 'P2' && (
-                <div className="character-select-selector">
-                  <button
-                    className={`char-choice-btn ${p2?.character === 'KAI' ? 'active-choice' : ''}`}
-                    onClick={() => {
-                      soundManager.playMenuSelect();
-                      multiplayerClient.selectCharacter('KAI');
-                    }}
-                  >
-                    KAI
-                  </button>
-                  <button
-                    className={`char-choice-btn ${p2?.character === 'SHADOW' ? 'active-choice' : ''}`}
-                    onClick={() => {
-                      soundManager.playMenuSelect();
-                      multiplayerClient.selectCharacter('SHADOW');
-                    }}
-                  >
-                    SHADOW
-                  </button>
+                <div className="lobby-roster-selector">
+                  <span className="lobby-roster-caption">RANKED NETPLAY ROSTER</span>
+                  <div className="character-select-selector">
+                    {NETPLAY_ROSTER.map((charId) => {
+                      const f = ROSTER_FIGHTERS[charId];
+                      return (
+                        <button
+                          key={charId}
+                          className={`char-choice-btn ${p2?.character === charId ? 'active-choice' : ''}`}
+                          onClick={() => {
+                            soundManager.playMenuSelect();
+                            multiplayerClient.selectCharacter(charId);
+                          }}
+                        >
+                          <img
+                            src={`/assets/sprites/portraits/portrait_${charId.toLowerCase()}.png`}
+                            alt={f.name}
+                            className="choice-mini-portrait"
+                          />
+                          <span className="choice-meta">
+                            <strong>{charId}</strong>
+                            <small>{f.element}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>

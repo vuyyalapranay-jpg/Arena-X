@@ -10,6 +10,7 @@ import { StageId, STAGES } from './game/stages/StageConfig';
 import { StageSelectModal } from './components/StageSelectModal';
 import { FighterId, ROSTER_FIGHTERS } from './game/characters/RosterConfig';
 import { CharacterSelectModal } from './components/CharacterSelectModal';
+import { ARCADE_LADDER } from './game/modes/ArcadeConfig';
 import { GAME_CONFIG } from './config/gameConfig';
 import './styles/online.css';
 import './styles/stages.css';
@@ -25,6 +26,7 @@ export const App: React.FC = () => {
   const [showStageSelect, setShowStageSelect] = useState<boolean>(false);
   const [showCharSelect, setShowCharSelect] = useState<boolean>(false);
   const [pendingMode, setPendingMode] = useState<GameMode>('VERSUS');
+  const [arcadeStageIndex, setArcadeStageIndex] = useState<number>(0);
   const [settings, setSettings] = useState<GameSettings>(GAME_CONFIG.DEFAULT_SETTINGS);
   const [initialRoomCode, setInitialRoomCode] = useState<string | null>(null);
   const [initialTournamentCode, setInitialTournamentCode] = useState<string | null>(null);
@@ -62,10 +64,22 @@ export const App: React.FC = () => {
   const handleStartGame = (mode: GameMode) => {
     if (mode === 'ONLINE') {
       setCurrentPage('ONLINE');
+    } else if (mode === 'ARCADE') {
+      setArcadeStageIndex(0);
+      setGameMode('ARCADE');
+      setCurrentPage('ARENA');
     } else {
       setGameMode(mode);
       setCurrentPage('ARENA');
     }
+  };
+
+  const handleAdvanceArcade = () => {
+    setArcadeStageIndex((prev) => Math.min(ARCADE_LADDER.length - 1, prev + 1));
+  };
+
+  const handleRestartArcade = () => {
+    setArcadeStageIndex(0);
   };
 
   const handleOpenStageSelect = () => {
@@ -131,9 +145,20 @@ export const App: React.FC = () => {
         <GameArenaPage
           gameMode={gameMode}
           settings={settings}
-          stageId={selectedStage}
+          stageId={
+            gameMode === 'ARCADE'
+              ? ARCADE_LADDER[arcadeStageIndex]?.stageId ?? selectedStage
+              : selectedStage
+          }
           fighterP1={selectedP1}
-          fighterP2={selectedP2}
+          fighterP2={
+            gameMode === 'ARCADE'
+              ? ARCADE_LADDER[arcadeStageIndex]?.opponentId ?? selectedP2
+              : selectedP2
+          }
+          arcadeStageIndex={gameMode === 'ARCADE' ? arcadeStageIndex : undefined}
+          onAdvanceArcade={handleAdvanceArcade}
+          onRestartArcade={handleRestartArcade}
           onReturnToMenu={handleReturnToMenu}
         />
       )}

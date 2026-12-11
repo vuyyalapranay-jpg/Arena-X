@@ -2,6 +2,8 @@
 // Automated Verification for Phase 9: Player Progression, Rewards & Fighter Unlock System
 
 import { test, expect } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
 
 test.describe('Phase 9: Player Progression, Rewards & Fighter Unlock System', () => {
   test.beforeEach(async ({ page }) => {
@@ -147,8 +149,10 @@ test.describe('Phase 9: Player Progression, Rewards & Fighter Unlock System', ()
     await expect(page.locator('.stats-metric-grid')).toBeVisible();
 
     // Take screenshot of Overview tab (matching Image 2 Street Fighter 6 style)
+    const shotDir = path.resolve('test-results/phase9-screenshots');
+    fs.mkdirSync(shotDir, { recursive: true });
     await page.screenshot({
-      path: 'C:/Users/vuyya/.gemini/antigravity/brain/84a7bae4-c74d-47e8-9e95-c62ba2fd7677/phase-9-profile-overview.png',
+      path: path.join(shotDir, 'phase-9-profile-overview.png'),
       fullPage: true,
     });
 
@@ -196,7 +200,7 @@ test.describe('Phase 9: Player Progression, Rewards & Fighter Unlock System', ()
 
     // Verify Lock banner is displayed for locked fighter
     await expect(page.locator('.char-select-lock-banner')).toBeVisible();
-    await expect(page.locator('text=LOCKED COMBATANT')).toBeVisible();
+    await expect(page.locator('.char-select-lock-banner .lock-banner-title')).toContainText('LOCKED');
 
     // Close Character Select
     const closeBtn = page.locator('.stage-modal-close');

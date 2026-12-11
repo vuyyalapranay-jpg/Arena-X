@@ -295,8 +295,11 @@ export class StageParticleSystem {
       ctx.rotate(p.rotation);
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      // Stylized Japanese Maple/Sakura leaf polygon
-      ctx.ellipse(0, 0, p.size, p.size * 0.5, 0, 0, Math.PI * 2);
+      // Tapered bamboo / sakura silhouette leaf
+      ctx.moveTo(-p.size * 1.15, 0);
+      ctx.quadraticCurveTo(-p.size * 0.15, -p.size * 0.62, p.size * 1.15, 0);
+      ctx.quadraticCurveTo(-p.size * 0.15, p.size * 0.62, -p.size * 1.15, 0);
+      ctx.closePath();
       ctx.fill();
     } else if (p.type === 'EMBERS') {
       ctx.fillStyle = p.color;

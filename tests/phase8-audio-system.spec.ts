@@ -1,6 +1,8 @@
 // tests/phase8-audio-system.spec.ts
 // Automated Verification for Phase 8: Professional Audio & Cinematic Sound System
 import { test, expect } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
 
 test.describe('Phase 8: Professional Audio & Cinematic Sound System', () => {
   test.beforeEach(async ({ page }) => {
@@ -64,6 +66,7 @@ test.describe('Phase 8: Professional Audio & Cinematic Sound System', () => {
       sm.initAudio();
 
       const stages = [
+        'SHADOW_SUNSET',
         'NEON_CITY',
         'ANCIENT_TEMPLE',
         'VOLCANIC_BATTLEFIELD',
@@ -92,7 +95,7 @@ test.describe('Phase 8: Professional Audio & Cinematic Sound System', () => {
     });
 
     expect(bgmResults.success).toBe(true);
-    expect(bgmResults.playedStages.length).toBe(6);
+    expect(bgmResults.playedStages.length).toBe(7);
   });
 
   test('Audio 3: Comprehensive Combat SFX execution without errors', async ({ page }) => {
@@ -204,8 +207,10 @@ test.describe('Phase 8: Professional Audio & Cinematic Sound System', () => {
     await expect(page.locator('.settings-modal-card button.toggle-btn:has-text("UNMUTED")')).toBeVisible();
 
     // Take screenshot of audio settings modal
+    const shotDir = path.resolve('test-results/phase8-screenshots');
+    fs.mkdirSync(shotDir, { recursive: true });
     await page.screenshot({
-      path: 'C:/Users/vuyya/.gemini/antigravity/brain/84a7bae4-c74d-47e8-9e95-c62ba2fd7677/phase-8-audio-settings-modal.png',
+      path: path.join(shotDir, 'phase-8-audio-settings-modal.png'),
       fullPage: true,
     });
 

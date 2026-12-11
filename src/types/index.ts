@@ -1,6 +1,6 @@
 // src/types/index.ts
 
-export type GameMode = 'VERSUS' | 'TRAINING' | 'ONLINE';
+export type GameMode = 'VERSUS' | 'ARCADE' | 'TRAINING' | 'ONLINE';
 
 export type GameState = 
   | 'MENU'
@@ -33,11 +33,39 @@ export type AnimationName =
   | 'victory'
   | 'defeat';
 
-export type FighterState = 
+export type FightingStyleId =
+  | 'KARATE'
+  | 'TAEKWONDO'
+  | 'BOXING'
+  | 'MUAY_THAI'
+  | 'KUNG_FU'
+  | 'KICKBOXING'
+  | 'WEAPON_SPECIALIST';
+
+export type HitReactionType =
+  | 'LIGHT_HEAD'
+  | 'HEAVY_HEAD'
+  | 'BODY_GUT'
+  | 'LOW_BUCKLE'
+  | 'LAUNCH_UP'
+  | 'KNOCKBACK'
+  | 'GUARD_IMPACT'
+  | 'COUNTER_STAGGER'
+  | 'KNOCKDOWN'
+  | 'THROWN';
+
+export type FighterState =
   | 'IDLE'
   | 'WALK_FWD'
   | 'WALK_BWD'
   | 'RUN'
+  | 'DASH_FWD'
+  | 'DASH_BWD'
+  | 'DODGE_LEFT'
+  | 'DODGE_RIGHT'
+  | 'BACKSTEP'
+  | 'DUCK'
+  | 'CROUCH_WALK'
   | 'JUMP'
   | 'FALL'
   | 'LAND'
@@ -63,11 +91,16 @@ export type FighterState =
   | 'JUMP_KICK'
   | 'SPECIAL'
   | 'BLOCK'
+  | 'PARRY'
+  | 'CLINCH'
+  | 'COUNTER'
   | 'GUARD_STUN'
   | 'GUARD_BREAK'
   | 'HIT_STAGGER'
   | 'KNOCKBACK'
   | 'KNOCKDOWN'
+  | 'THROWN'
+  | 'GET_UP'
   | 'RECOVERY'
   | 'STAGGER'
   | 'VICTORY'
@@ -84,6 +117,12 @@ export interface FighterInputs {
   kick: boolean;
   block: boolean;
   run?: boolean;
+  dodgeLeft?: boolean;
+  dodgeRight?: boolean;
+  backstep?: boolean;
+  dashFwd?: boolean;
+  grapple?: boolean;
+  parry?: boolean;
   punchLight?: boolean;
   punchHeavy?: boolean;
   kickLight?: boolean;
@@ -96,7 +135,16 @@ export interface FighterInputs {
 }
 
 export type AttackType = 
-  // Punches
+  // Punches (Expanded + Legacy)
+  | 'JAB'
+  | 'CROSS'
+  | 'LEFT_HOOK'
+  | 'RIGHT_HOOK'
+  | 'BODY_PUNCH'
+  | 'DOUBLE_PUNCH'
+  | 'BACKFIST'
+  | 'SPINNING_BACKFIST'
+  | 'ELBOW_STRIKE'
   | 'PUNCH_LEFT' 
   | 'PUNCH_RIGHT' 
   | 'PUNCH_LIGHT'
@@ -104,7 +152,14 @@ export type AttackType =
   | 'PUNCH_FORWARD'
   | 'UPPERCUT'
   | 'COMBO_PUNCH'
-  // Kicks
+  // Kicks (Expanded + Legacy)
+  | 'SIDE_KICK'
+  | 'HOOK_KICK'
+  | 'AXE_KICK'
+  | 'SPINNING_HEEL_KICK'
+  | 'BACK_KICK'
+  | 'FLYING_KICK'
+  | 'DOUBLE_KICK'
   | 'KICK_FRONT' 
   | 'KICK_LIGHT'
   | 'KICK_HEAVY'
@@ -114,6 +169,16 @@ export type AttackType =
   // Air Attacks
   | 'JUMP_PUNCH'
   | 'JUMP_KICK'
+  // Advanced / Close / Grapple / Counters
+  | 'KNEE_STRIKE'
+  | 'FLYING_KNEE'
+  | 'SWEEP'
+  | 'TAKEDOWN'
+  | 'CLINCH_GRAB'
+  | 'PUSH_AWAY'
+  | 'THROW'
+  | 'COUNTER_PUNCH'
+  | 'COUNTER_KICK'
   // Special Attacks — Kai (Blue Energy)
   | 'ENERGY_PUNCH'
   | 'BLUE_WAVE'
@@ -152,6 +217,13 @@ export interface FighterStats {
   guardMeter: number;
   maxGuardMeter: number;
   superMeter: number;
+  stamina?: number;
+  maxStamina?: number;
+  fightingStyle?: FightingStyleId;
+  hitReaction?: HitReactionType;
+  isParrying?: boolean;
+  isDodging?: boolean;
+  clinchPartnerId?: PlayerId | null;
   isInvulnerable: boolean;
   roundsWon: number;
   isGrounded: boolean;
@@ -182,6 +254,8 @@ export interface GameSettings {
   showHitboxes: boolean;
   showControlsOverlay: boolean;
   enableTouchControls: boolean;
+  aiDifficulty?: 'EASY' | 'NORMAL' | 'HARD';
+  isLocal2P?: boolean;
 }
 
 export interface MatchState {

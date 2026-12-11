@@ -2,7 +2,7 @@
 // Ergonomic Circular Action Cluster Inspired by Shadow Fight 2 / 3 / 4 Arena
 
 import React from 'react';
-import { Swords, Shield, Zap, Flame, Sparkles } from 'lucide-react';
+import { Swords, Shield, Zap, Flame, Sparkles, Wind, Hand } from 'lucide-react';
 import { FighterInputs, PlayerId } from '../../types';
 
 interface ShadowFightTouchControlsProps {
@@ -91,12 +91,44 @@ export const ShadowFightTouchControls: React.FC<ShadowFightTouchControlsProps> =
         className="sf-btn sf-btn-charge"
         onTouchStart={() => onTouchInput(player, 'charge', true)}
         onTouchEnd={() => onTouchInput(player, 'charge', false)}
+        onTouchCancel={() => onTouchInput(player, 'charge', false)}
         onMouseDown={() => onTouchInput(player, 'charge', true)}
         onMouseUp={() => onTouchInput(player, 'charge', false)}
+        onMouseLeave={() => onTouchInput(player, 'charge', false)}
         aria-label="Charge Meter [C]"
       >
         <Zap size={18} className="sf-icon" />
         <span className="sf-btn-label">CHARGE</span>
+      </button>
+
+      {/* 7. EVASIVE DODGE / BACKSTEP (Outer Mid-Arc) */}
+      <button
+        className="sf-btn sf-btn-dodge"
+        onTouchStart={() => onTouchInput(player, 'backstep', true)}
+        onTouchEnd={() => onTouchInput(player, 'backstep', false)}
+        onTouchCancel={() => onTouchInput(player, 'backstep', false)}
+        onMouseDown={() => onTouchInput(player, 'backstep', true)}
+        onMouseUp={() => onTouchInput(player, 'backstep', false)}
+        onMouseLeave={() => onTouchInput(player, 'backstep', false)}
+        aria-label="Evade / Backstep [Q/E/X]"
+      >
+        <Wind size={17} className="sf-icon" />
+        <span className="sf-btn-label">DODGE</span>
+      </button>
+
+      {/* 8. CLOSE CLINCH GRAPPLE (Upper-Left Arc) */}
+      <button
+        className="sf-btn sf-btn-grapple"
+        onTouchStart={() => onTouchInput(player, 'grapple', true)}
+        onTouchEnd={() => onTouchInput(player, 'grapple', false)}
+        onTouchCancel={() => onTouchInput(player, 'grapple', false)}
+        onMouseDown={() => onTouchInput(player, 'grapple', true)}
+        onMouseUp={() => onTouchInput(player, 'grapple', false)}
+        onMouseLeave={() => onTouchInput(player, 'grapple', false)}
+        aria-label="Clinch Grapple [B]"
+      >
+        <Hand size={17} className="sf-icon" />
+        <span className="sf-btn-label">GRAB</span>
       </button>
     </div>
   );

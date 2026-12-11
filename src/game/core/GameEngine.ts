@@ -1,7 +1,8 @@
 // src/game/core/GameEngine.ts
 // ARENA X — PURE 2D HTML5 CANVAS 2.5D FIGHTING ENGINE
 
-import { GameMode, GameSettings, GameState, MatchState, PlayerId } from '../../types';
+import { AttackType, FighterState, GameMode, GameSettings, GameState, MatchState, PlayerId } from '../../types';
+import type { SynchronizedPlayerState } from '../../../server/types';
 import { GAME_CONFIG } from '../../config/gameConfig';
 import { InputManager } from '../controls/InputManager';
 import { soundManager } from './SoundManager';
@@ -15,7 +16,7 @@ import { FightCamera2D } from '../engine/FightCamera2D';
 import { Renderer2D } from '../engine/Renderer2D';
 import { WorldCoordinateSystem } from '../engine/WorldCoordinateSystem';
 import { CombatEngine } from '../combat/CombatEngine';
-import { FighterId } from '../characters/RosterConfig';
+import { FighterId, ROSTER_FIGHTERS } from '../characters/RosterConfig';
 import { FighterAIController, AIDifficulty } from '../ai/FighterAIController';
 
 export interface GameEngineCallbacks {
@@ -62,10 +63,13 @@ export class GameEngine {
   private p2Combo = 0;
   private comboResetTimer = 0;
   private hasFirstStrikeOccurred = false;
+  private announcementClearTimer = 0;
+  private wasClinched = false;
 
   private animationFrameId: number | null = null;
   private lastTime = 0;
   private hitFreezeTimer = 0;
+  private koSlowMoTimer = 0;
   private roundTransitionTimer = 0;
   private finisherAnnouncementTimer = 0;
   private finisherVignetteTimer = 0;
@@ -106,7 +110,9 @@ export class GameEngine {
 
     // 2. Initialize Subsystems & Centralized 2D Camera/Renderer
     this.inputManager = new InputManager();
-    this.aiController = new FighterAIController('NORMAL');
+    const p2Personality = ROSTER_FIGHTERS[p2Id]?.defaultAIPersonality ?? 'BALANCED';
+    this.aiController = new FighterAIController(settings.aiDifficulty || 'NORMAL', p2Personality);
+    this.isP2AI = gameMode === 'ARCADE' ? true : !settings.isLocal2P;
     this.arena = new Stage2D('SHADOW_SUNSET');
     this.vfx = new VFXManager2D();
     this.camera = new FightCamera2D(1200, WorldCoordinateSystem.DEFAULT_CAM_Y);
@@ -170,13 +176,7 @@ export class GameEngine {
         this.fighterP1.isCinematic = snap.p1.isCinematic;
 
         if (mySlot === 'P2') {
-          // Remote interpolation for P1
-          this.fighterP1.x += (snap.p1.x - this.fighterP1.x) * 0.45;
-          this.fighterP1.y = snap.p1.y;
-          this.fighterP1.facing = snap.p1.facing;
-          if (snap.p1.animKey && this.fighterP1.animController.currentAnimKey !== snap.p1.animKey) {
-            this.fighterP1.animController.play(snap.p1.animKey as any);
-          }
+          this.syncRemoteFighterFromSnapshot(this.fighterP1, snap.p1);
         }
       }
 
@@ -189,13 +189,7 @@ export class GameEngine {
         this.fighterP2.isCinematic = snap.p2.isCinematic;
 
         if (mySlot === 'P1') {
-          // Remote interpolation for P2
-          this.fighterP2.x += (snap.p2.x - this.fighterP2.x) * 0.45;
-          this.fighterP2.y = snap.p2.y;
-          this.fighterP2.facing = snap.p2.facing;
-          if (snap.p2.animKey && this.fighterP2.animController.currentAnimKey !== snap.p2.animKey) {
-            this.fighterP2.animController.play(snap.p2.animKey as any);
-          }
+          this.syncRemoteFighterFromSnapshot(this.fighterP2, snap.p2);
         }
       }
     });
@@ -220,6 +214,51 @@ export class GameEngine {
     });
 
     this.unsubs.push(unsubSnap, unsubHit);
+  }
+
+  private syncRemoteFighterFromSnapshot(
+    fighter: AnimeFighter2D,
+    snap: SynchronizedPlayerState
+  ): void {
+    fighter.x += (snap.x - fighter.x) * 0.45;
+    fighter.y = snap.y;
+    fighter.vx = snap.vx ?? 0;
+    fighter.vy = snap.vy ?? 0;
+    fighter.facing = snap.facing;
+    fighter.isGrounded = snap.y >= fighter.groundY - 2;
+
+    const mappedState: FighterState =
+      snap.state === 'ATTACK'
+        ? 'ATTACKING'
+        : snap.state === 'WALK'
+          ? (fighter.vx * fighter.facing >= 0 ? 'WALK_FWD' : 'WALK_BWD')
+          : snap.state === 'HIT_STUN'
+            ? 'HIT_STAGGER'
+            : (snap.state as FighterState);
+    fighter.state = mappedState;
+
+    const mappedAttack: AttackType | null =
+      snap.currentAttackType === 'LIGHT_PUNCH'
+        ? 'PUNCH_LIGHT'
+        : snap.currentAttackType === 'HEAVY_PUNCH'
+          ? 'PUNCH_HEAVY'
+          : snap.currentAttackType === 'LIGHT_KICK'
+            ? 'KICK_LIGHT'
+            : snap.currentAttackType === 'HEAVY_KICK'
+              ? 'KICK_HEAVY'
+              : (snap.currentAttackType as AttackType | null);
+
+    if (mappedAttack !== fighter.currentAttackType) {
+      fighter.currentAttackType = mappedAttack;
+      fighter.attackTimer = 0;
+      fighter.attackDuration = mappedAttack
+        ? (CombatEngine.ATTACK_CONFIGS[mappedAttack]?.totalDuration ?? 0.3)
+        : 0;
+    }
+
+    if (snap.animKey && fighter.animController.currentAnimKey !== snap.animKey) {
+      fighter.animController.play(snap.animKey as any);
+    }
   }
 
   public setGraphicsQuality(_quality: GameSettings['graphicsQuality']): void {
@@ -255,9 +294,12 @@ export class GameEngine {
     this.p1Combo = 0;
     this.p2Combo = 0;
     this.hasFirstStrikeOccurred = false;
+    this.announcementClearTimer = 0;
+    this.wasClinched = false;
     this.finisherAnnouncementTimer = 0;
     this.finisherVignetteTimer = 0;
     this.finisherWinnerName = '';
+    this.koSlowMoTimer = 0;
     this.roundTransitionTimer = 1.6;
 
     soundManager.playRoundStartGong();
@@ -315,6 +357,13 @@ export class GameEngine {
   };
 
   private update(deltaTime: number): void {
+    const isKoSlowMo = this.gameState === 'ROUND_OVER' && this.koSlowMoTimer > 0;
+    if (isKoSlowMo) {
+      this.koSlowMoTimer = Math.max(0, this.koSlowMoTimer - deltaTime);
+    }
+    // Scale simulation deltaTime to 0.28x during dramatic K.O. slow-motion while keeping camera/render smooth
+    const simDt = isKoSlowMo ? deltaTime * 0.28 : deltaTime;
+
     // 1. Intro sequence transition
     if (this.gameState === 'INTRO') {
       this.roundTransitionTimer -= deltaTime;
@@ -342,7 +391,8 @@ export class GameEngine {
     if (this.gameState === 'FIGHTING') {
       if (this.gameMode === 'ONLINE') {
         const mySlot = multiplayerClient.mySlot || 'P1';
-        const myInputs = this.inputManager.getInputs('P1'); // Local controls
+        const myFacing = mySlot === 'P1' ? this.fighterP1.facing : this.fighterP2.facing;
+        const myInputs = this.inputManager.getInputs('P1', myFacing); // Local controls
         multiplayerClient.sendInput({
           seq: Date.now(),
           left: myInputs.moveLeft,
@@ -365,16 +415,16 @@ export class GameEngine {
           this.fighterP2.handleInput(myInputs, this.fighterP1);
         }
       } else {
-        const p1Inputs = this.inputManager.getInputs('P1');
+        const p1Inputs = this.inputManager.getInputs('P1', this.fighterP1.facing);
         this.fighterP1.handleInput(p1Inputs, this.fighterP2);
 
-        if (this.gameMode === 'VERSUS') {
+        if (this.gameMode === 'VERSUS' || this.gameMode === 'ARCADE') {
           // Autonomous fighting AI or local Player 2 controls
           if (this.isP2AI) {
             const aiInputs = this.aiController.update(this.fighterP2, this.fighterP1, deltaTime);
             this.fighterP2.handleInput(aiInputs, this.fighterP1);
           } else {
-            const p2Inputs = this.inputManager.getInputs('P2');
+            const p2Inputs = this.inputManager.getInputs('P2', this.fighterP2.facing);
             this.fighterP2.handleInput(p2Inputs, this.fighterP1);
           }
         } else {
@@ -388,8 +438,33 @@ export class GameEngine {
     }
 
     // 4. Update Fighters
-    this.fighterP1.update(deltaTime, this.fighterP2);
-    this.fighterP2.update(deltaTime, this.fighterP1);
+    this.fighterP1.update(simDt, this.fighterP2);
+    this.fighterP2.update(simDt, this.fighterP1);
+
+    // Ensure lethal non-hitscan damage (e.g. throws/takedowns) triggers K.O. cleanly
+    if (this.gameState === 'FIGHTING' && this.gameMode !== 'ONLINE') {
+      if (this.fighterP2.currentHealth <= 0) {
+        this.handleKnockout('P1');
+      } else if (this.fighterP1.currentHealth <= 0) {
+        this.handleKnockout('P2');
+      }
+    }
+
+    // Sync HUD-safe upper world-Y clamp before combat callouts spawn
+    const safeViewW = this.canvas.width / Math.max(1, this.renderDpr);
+    const safeViewH = this.canvas.height / Math.max(1, this.renderDpr);
+    const safeBounds = this.camera.getVisibleWorldBounds(safeViewW, safeViewH);
+    const hudMarginPx = safeViewH <= 520 ? 128 : 138;
+    this.vfx.setSafeMinWorldY(safeBounds.minY + hudMarginPx / Math.max(0.5, this.camera.zoom));
+
+    // Clinch engagement callout
+    const isClinchedNow = this.fighterP1.state === 'CLINCH' || this.fighterP2.state === 'CLINCH';
+    if (isClinchedNow && !this.wasClinched) {
+      const midX = (this.fighterP1.x + this.fighterP2.x) * 0.5;
+      const midY = Math.max(this.vfx.safeMinWorldY + 12, Math.min(this.fighterP1.y, this.fighterP2.y) - 185);
+      this.vfx.spawnFloatingText(midX, midY, 'CLINCH!', '#f0a83a', 22, 0.75);
+    }
+    this.wasClinched = isClinchedNow;
 
     // Spawn any pending projectiles from special attacks
     if (this.fighterP1.pendingProjectile) {
@@ -401,10 +476,39 @@ export class GameEngine {
       this.fighterP2.pendingProjectile = null;
     }
 
-    // 5. Update Projectiles
+    // 5. Update Projectiles & Check Projectile-vs-Projectile Clashes
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      p.update(deltaTime);
+      p.update(simDt);
+      if (p.isDestroyed) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Projectile-vs-Projectile mid-air clash
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const a = this.projectiles[i];
+      if (a.isDestroyed) continue;
+      for (let j = i + 1; j < this.projectiles.length; j++) {
+        const b = this.projectiles[j];
+        if (b.isDestroyed || a.owner === b.owner) continue;
+        const clashDist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (clashDist <= a.radius + b.radius) {
+          const midX = (a.x + b.x) * 0.5;
+          const midY = (a.y + b.y) * 0.5;
+          a.isDestroyed = true;
+          b.isDestroyed = true;
+          this.vfx.spawnEnergyExplosion(midX, midY, '#ffd700', 22);
+          this.vfx.spawnFloatingText(midX, midY - 40, 'CLASH!', '#ffd700', 24, 0.75);
+          soundManager.playBlockClank();
+          this.addScreenShake(14, 0.25);
+          this.hitFreezeTimer = 0.06;
+        }
+      }
+    }
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
       if (p.isDestroyed) {
         this.projectiles.splice(i, 1);
         continue;
@@ -424,8 +528,11 @@ export class GameEngine {
           soundManager.playBlockClank();
           this.hitFreezeTimer = 0.05;
         } else {
-          target.takeHit(p.damage, 260, false, p.vx > 0 ? 1 : -1);
-          this.vfx.spawnHitSpark(p.x, p.y, p.owner === 'P1' ? '#ff3366' : '#00f0ff', 64);
+          const hitDir: 1 | -1 = p.vx > 0 ? 1 : -1;
+          target.takeHit(p.damage, 260, false, hitDir);
+          const projColor = p.owner === 'P1' ? '#ff3366' : '#00f0ff';
+          this.vfx.spawnHitSpark(p.x, p.y, projColor, 64, hitDir);
+          this.vfx.spawnDirectionalSlashSpark(p.x, p.y, hitDir, projColor, 80);
           soundManager.playPunchHit();
           this.addScreenShake(12, 0.3);
           this.hitFreezeTimer = 0.08;
@@ -446,7 +553,7 @@ export class GameEngine {
     }
 
     // 7. Update Parallax Arena & VFX
-    this.arena.update(deltaTime);
+    this.arena.update(simDt);
 
     // Phase 5: Aura & Cinematic VFX Processing
     const activeCinematic = this.fighterP1.isCinematic ? this.fighterP1 : this.fighterP2.isCinematic ? this.fighterP2 : null;
@@ -487,13 +594,21 @@ export class GameEngine {
       this.fighterP2.afterImageTimer = 0;
     }
 
-    this.vfx.update(deltaTime);
+    this.vfx.update(simDt);
 
     // 8. Update Camera Tracking & Viewport Boundary Clamping
     this.updateCamera(deltaTime);
     this.enforceViewportAndStageBounds();
 
-    // 9. Combo Decay Timer
+    // 9. Combo Decay & Temporary Banner Timers
+    if (this.announcementClearTimer > 0) {
+      this.announcementClearTimer -= deltaTime;
+      if (this.announcementClearTimer <= 0 && this.matchState.announcement === 'FIRST STRIKE!') {
+        this.matchState.announcement = null;
+        this.callbacks.onMatchStateUpdate({ ...this.matchState });
+      }
+    }
+
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= deltaTime;
       if (this.comboResetTimer <= 0) {
@@ -501,6 +616,10 @@ export class GameEngine {
         this.p2Combo = 0;
         this.fighterP1.comboCount = 0;
         this.fighterP2.comboCount = 0;
+        this.fighterP1.comboDamage = 0;
+        this.fighterP2.comboDamage = 0;
+        this.fighterP1.comboEngine.reset();
+        this.fighterP2.comboEngine.reset();
       }
     }
 
@@ -542,194 +661,231 @@ export class GameEngine {
   }
 
   private resolveCombatAttacks(): void {
-    // P1 attacking P2
-    const p1Hitbox = this.fighterP1.getActiveHitbox();
-    if (p1Hitbox) {
-      const p2Hurtbox = this.fighterP2.getHurtbox();
-      if (
-        CombatEngine.checkCircleVsRect(
-          p1Hitbox.x,
-          p1Hitbox.y,
-          p1Hitbox.radius,
-          p2Hurtbox.x,
-          p2Hurtbox.y,
-          p2Hurtbox.width,
-          p2Hurtbox.height
-        )
-      ) {
-        this.fighterP1.hasHitCurrentAttack = true;
-        const res = CombatEngine.resolveAttackHit(
-          p1Hitbox,
-          p2Hurtbox,
-          this.fighterP2.state,
-          this.fighterP2.state === 'CROUCH' || this.fighterP2.animController.currentAnimKey === 'blockCrouch',
-          this.fighterP2.facing,
-          this.fighterP2.guardMeter
+    this.resolveSingleAttack(this.fighterP1, this.fighterP2, true);
+    this.resolveSingleAttack(this.fighterP2, this.fighterP1, false);
+  }
+
+  private resolveSingleAttack(
+    attacker: AnimeFighter2D,
+    defender: AnimeFighter2D,
+    isP1Attacker: boolean
+  ): void {
+    const hitbox = attacker.getActiveHitbox();
+    if (!hitbox) return;
+
+    const hurtbox = defender.getHurtbox();
+    if (
+      !CombatEngine.checkCircleVsRect(
+        hitbox.x,
+        hitbox.y,
+        hitbox.radius,
+        hurtbox.x,
+        hurtbox.y,
+        hurtbox.width,
+        hurtbox.height
+      )
+    ) {
+      return;
+    }
+
+    attacker.hasHitCurrentAttack = true;
+    const nextComboCount = (isP1Attacker ? this.p1Combo : this.p2Combo) + 1;
+    const comboScaling = attacker.comboEngine.getDamageScaling(nextComboCount);
+    const dodgeProgress =
+      defender.dodgeDuration > 0 ? defender.dodgeTimer / defender.dodgeDuration : undefined;
+
+    const res = CombatEngine.resolveAttackHit(
+      hitbox,
+      hurtbox,
+      defender.state,
+      defender.state === 'CROUCH' ||
+        defender.state === 'CROUCH_WALK' ||
+        defender.state === 'DUCK' ||
+        defender.animController.currentAnimKey === 'blockCrouch',
+      defender.facing,
+      defender.guardMeter,
+      {
+        isParrying: defender.isParrying,
+        parryTimer: defender.parryTimer,
+        isDodging: defender.isDodging,
+        dodgeProgress,
+        comboCount: nextComboCount,
+        comboHitCount: nextComboCount,
+        comboScaling,
+        defenderAttackState: defender.currentAttackType ?? undefined,
+        isCounterHit: attacker.counterWindowTimer > 0,
+      }
+    );
+
+    if (res.isParried) {
+      defender.applyHitResult(res, attacker.facing);
+      this.hitFreezeTimer = res.hitFreezeTime;
+      this.addScreenShake(res.screenShakeIntensity, res.screenShakeDuration, res.shakeDirX, res.shakeDirY);
+      this.vfx.spawnBlockSpark(hitbox.x, hitbox.y, '#00f0ff');
+      this.vfx.spawnFloatingText(
+        defender.x,
+        Math.max(this.vfx.safeMinWorldY + 12, defender.y - 195),
+        'PARRY!',
+        '#00f0ff',
+        24,
+        0.75
+      );
+      return;
+    }
+
+    if (!res.hitConnected) return;
+
+    defender.applyHitResult(res, attacker.facing);
+    this.hitFreezeTimer = res.hitFreezeTime;
+    this.addScreenShake(res.screenShakeIntensity, res.screenShakeDuration, res.shakeDirX, res.shakeDirY);
+
+    if (res.isBlocked || res.isGuardBreak) {
+      if (res.isGuardBreak) {
+        this.vfx.spawnEnergyExplosion(hitbox.x, hitbox.y, '#ff5252', 18);
+        this.vfx.spawnFloatingText(
+          defender.x,
+          Math.max(this.vfx.safeMinWorldY + 12, defender.y - 195),
+          'GUARD BREAK!',
+          '#ff5252',
+          24,
+          0.9
         );
+      } else {
+        this.vfx.spawnBlockSpark(hitbox.x, hitbox.y);
+      }
+      soundManager.playBlockClank();
+    } else {
+      attacker.canCancelIntoSpecial = true;
+      attacker.superMeter = Math.min(100, attacker.superMeter + 10);
+      attacker.comboEngine.recordHit(hitbox.type, res.damageDealt, this.matchState.timeRemaining);
+      attacker.comboDamage += res.damageDealt;
+      if (isP1Attacker) {
+        this.p2Combo = 0;
+        defender.comboCount = 0;
+        defender.comboDamage = 0;
+      } else {
+        this.p1Combo = 0;
+        defender.comboCount = 0;
+        defender.comboDamage = 0;
+      }
+      const isPunch =
+        hitbox.type.includes('PUNCH') ||
+        hitbox.type === 'JAB' ||
+        hitbox.type === 'CROSS' ||
+        (hitbox.type.includes('HOOK') && !hitbox.type.includes('KICK')) ||
+        hitbox.type.includes('BACKFIST') ||
+        hitbox.type === 'ELBOW_STRIKE' ||
+        hitbox.type === 'UPPERCUT';
+      const sparkColor = isP1Attacker ? '#00b4ff' : '#ff1a4b';
+      const fxColor = isP1Attacker ? '#00e5ff' : '#ba68c8';
+      const slashAngle =
+        hitbox.type === 'UPPERCUT' ||
+        hitbox.type === 'AXE_KICK' ||
+        hitbox.type === 'SKY_BREAKER' ||
+        hitbox.type === 'VOID_IMPACT'
+          ? -1.05 * attacker.facing
+          : hitbox.type === 'SWEEP' || hitbox.type === 'KICK_LOW'
+            ? 0.18 * attacker.facing
+            : hitbox.type === 'ROUNDHOUSE' ||
+                hitbox.type === 'SPINNING_HEEL_KICK' ||
+                hitbox.type === 'HOOK_KICK' ||
+                hitbox.type === 'LEFT_HOOK' ||
+                hitbox.type === 'RIGHT_HOOK'
+              ? -0.38 * attacker.facing
+              : (-0.48 + (Math.random() - 0.5) * 0.24) * attacker.facing;
+      this.vfx.spawnHitSpark(hitbox.x, hitbox.y, sparkColor, isPunch ? 48 : 58);
+      this.vfx.spawnDirectionalSlashSpark(
+        hitbox.x,
+        hitbox.y,
+        attacker.facing,
+        sparkColor,
+        isPunch ? 72 : 90,
+        slashAngle
+      );
 
-        if (res.hitConnected) {
-          this.fighterP2.applyHitResult(res, this.fighterP1.facing);
-          this.hitFreezeTimer = res.hitFreezeTime;
-          this.addScreenShake(res.screenShakeIntensity, res.screenShakeDuration, res.shakeDirX, res.shakeDirY);
+      if (!this.hasFirstStrikeOccurred && this.gameState === 'FIGHTING') {
+        this.hasFirstStrikeOccurred = true;
+        attacker.superMeter = Math.min(100, attacker.superMeter + 15);
+        this.matchState.announcement = 'FIRST STRIKE!';
+        this.announcementClearTimer = 0.9;
+        this.callbacks.onMatchStateUpdate({ ...this.matchState });
+      }
 
-          if (res.isBlocked) {
-            this.vfx.spawnBlockSpark(p1Hitbox.x, p1Hitbox.y);
-            soundManager.playBlockClank();
-          } else {
-            // Clean hit!
-            this.fighterP1.canCancelIntoSpecial = true;
-            this.fighterP1.superMeter = Math.min(100, this.fighterP1.superMeter + 10);
-            const isPunch = p1Hitbox.type.includes('PUNCH');
-            this.vfx.spawnHitSpark(p1Hitbox.x, p1Hitbox.y, '#00b4ff', isPunch ? 48 : 58);
+      if (res.isHeadHit) {
+        attacker.superMeter = Math.min(100, attacker.superMeter + 5);
+        this.vfx.spawnHitSpark(hitbox.x, hitbox.y, '#ffd700', 72);
+        this.vfx.spawnDirectionalSlashSpark(
+          hitbox.x,
+          hitbox.y,
+          attacker.facing,
+          '#ffd700',
+          104,
+          -0.36 * attacker.facing
+        );
+        this.vfx.spawnFloatingText(
+          defender.x - attacker.facing * 20,
+          Math.max(this.vfx.safeMinWorldY + 12, defender.y - 195),
+          'HEAD HIT!',
+          '#ffd700',
+          22,
+          0.7
+        );
+      }
+      if (res.isCounterHit || attacker.counterWindowTimer > 0) {
+        this.vfx.spawnFloatingText(
+          defender.x + attacker.facing * 24,
+          Math.max(this.vfx.safeMinWorldY + 12, defender.y - 180),
+          'COUNTER!',
+          '#ff9800',
+          22,
+          0.75
+        );
+      }
 
-            // Shadow Fight 2: First Strike Mechanic
-            if (!this.hasFirstStrikeOccurred) {
-              this.hasFirstStrikeOccurred = true;
-              this.fighterP1.superMeter = Math.min(100, this.fighterP1.superMeter + 15);
-              this.matchState.announcement = 'FIRST STRIKE!';
-              this.callbacks.onMatchStateUpdate({ ...this.matchState });
-              setTimeout(() => {
-                if (this.matchState.announcement === 'FIRST STRIKE!') {
-                  this.matchState.announcement = null;
-                  this.callbacks.onMatchStateUpdate({ ...this.matchState });
-                }
-              }, 900);
-            }
+      this.arena.triggerImpactReaction(
+        hitbox.x,
+        hitbox.y,
+        res.hitbox.knockback > 200 || hitbox.type.startsWith('ULTIMATE')
+      );
 
-            // Shadow Fight 2: Head Hit Bonus
-            if (res.isHeadHit) {
-              this.fighterP1.superMeter = Math.min(100, this.fighterP1.superMeter + 5);
-              this.vfx.spawnHitSpark(p1Hitbox.x, p1Hitbox.y, '#ffd700', 72);
-            }
+      if (hitbox.type.startsWith('ULTIMATE')) {
+        this.arena.triggerUltimateSurge();
+        this.vfx.spawnEnergyExplosion(hitbox.x, hitbox.y, fxColor, 32);
+        soundManager.playEnergyExplosion();
+        this.vfx.triggerScreenFlash('#ffffff', 0.8);
+      } else if (hitbox.type === 'SKY_BREAKER' || hitbox.type === 'VOID_IMPACT') {
+        this.vfx.spawnShockwave(hitbox.x, attacker.floorY, fxColor, 200);
+        soundManager.playSpecialAttack();
+      } else if (
+        hitbox.type === 'SPECIAL' ||
+        hitbox.type === 'ENERGY_PUNCH' ||
+        hitbox.type === 'FLASH_DASH' ||
+        hitbox.type === 'SHADOW_STRIKE' ||
+        hitbox.type === 'PHANTOM_DASH'
+      ) {
+        soundManager.playSpecialAttack();
+      } else if (isPunch) {
+        soundManager.playPunchHit();
+      } else {
+        soundManager.playKickHit();
+      }
 
-            // Phase 7: Environmental background & ground reaction to combat impacts
-            this.arena.triggerImpactReaction(p1Hitbox.x, p1Hitbox.y, res.hitbox.knockback > 200 || p1Hitbox.type.startsWith('ULTIMATE'));
-
-            // Phase 5: Ultimate & Special impact explosions
-            if (p1Hitbox.type.startsWith('ULTIMATE')) {
-              this.arena.triggerUltimateSurge();
-              this.vfx.spawnEnergyExplosion(p1Hitbox.x, p1Hitbox.y, '#00e5ff', 32);
-              soundManager.playEnergyExplosion();
-              this.vfx.triggerScreenFlash('#ffffff', 0.8);
-            } else if (p1Hitbox.type === 'SKY_BREAKER' || p1Hitbox.type === 'VOID_IMPACT') {
-              this.vfx.spawnShockwave(p1Hitbox.x, this.fighterP1.floorY, '#00e5ff', 200);
-              soundManager.playSpecialAttack();
-            } else if (p1Hitbox.type === 'SPECIAL' || p1Hitbox.type === 'ENERGY_PUNCH' || p1Hitbox.type === 'FLASH_DASH') {
-              soundManager.playSpecialAttack();
-            } else if (isPunch) {
-              soundManager.playPunchHit();
-            } else {
-              soundManager.playKickHit();
-            }
-
-            // Combo chaining & tracking
-            this.p1Combo++;
-            this.fighterP1.comboCount = this.p1Combo;
-            this.comboResetTimer = 1.25;
-            if (this.p1Combo >= 2) {
-              this.vfx.spawnComboText(this.fighterP2.x, this.fighterP2.y - 120, this.p1Combo, true);
-            }
-          }
-
-          if (this.fighterP2.currentHealth <= 0) {
-            this.handleKnockout('P1');
-          }
-        }
+      if (isP1Attacker) {
+        this.p1Combo++;
+        attacker.comboCount = this.p1Combo;
+      } else {
+        this.p2Combo++;
+        attacker.comboCount = this.p2Combo;
+      }
+      const activeCombo = isP1Attacker ? this.p1Combo : this.p2Combo;
+      this.comboResetTimer = 1.25;
+      if (activeCombo >= 2) {
+        this.vfx.spawnComboText(defender.x - attacker.facing * 38, defender.y - 128, activeCombo, isP1Attacker);
       }
     }
 
-    // P2 attacking P1
-    const p2Hitbox = this.fighterP2.getActiveHitbox();
-    if (p2Hitbox) {
-      const p1Hurtbox = this.fighterP1.getHurtbox();
-      if (
-        CombatEngine.checkCircleVsRect(
-          p2Hitbox.x,
-          p2Hitbox.y,
-          p2Hitbox.radius,
-          p1Hurtbox.x,
-          p1Hurtbox.y,
-          p1Hurtbox.width,
-          p1Hurtbox.height
-        )
-      ) {
-        this.fighterP2.hasHitCurrentAttack = true;
-        const res = CombatEngine.resolveAttackHit(
-          p2Hitbox,
-          p1Hurtbox,
-          this.fighterP1.state,
-          this.fighterP1.state === 'CROUCH' || this.fighterP1.animController.currentAnimKey === 'blockCrouch',
-          this.fighterP1.facing,
-          this.fighterP1.guardMeter
-        );
-
-        if (res.hitConnected) {
-          this.fighterP1.applyHitResult(res, this.fighterP2.facing);
-          this.hitFreezeTimer = res.hitFreezeTime;
-          this.addScreenShake(res.screenShakeIntensity, res.screenShakeDuration, res.shakeDirX, res.shakeDirY);
-
-          if (res.isBlocked) {
-            this.vfx.spawnBlockSpark(p2Hitbox.x, p2Hitbox.y);
-            soundManager.playBlockClank();
-          } else {
-            this.fighterP2.canCancelIntoSpecial = true;
-            this.fighterP2.superMeter = Math.min(100, this.fighterP2.superMeter + 10);
-            const isPunch = p2Hitbox.type.includes('PUNCH');
-            this.vfx.spawnHitSpark(p2Hitbox.x, p2Hitbox.y, '#ff1a4b', isPunch ? 48 : 58);
-
-            // Shadow Fight 2: First Strike Mechanic
-            if (!this.hasFirstStrikeOccurred) {
-              this.hasFirstStrikeOccurred = true;
-              this.fighterP2.superMeter = Math.min(100, this.fighterP2.superMeter + 15);
-              this.matchState.announcement = 'FIRST STRIKE!';
-              this.callbacks.onMatchStateUpdate({ ...this.matchState });
-              setTimeout(() => {
-                if (this.matchState.announcement === 'FIRST STRIKE!') {
-                  this.matchState.announcement = null;
-                  this.callbacks.onMatchStateUpdate({ ...this.matchState });
-                }
-              }, 900);
-            }
-
-            // Shadow Fight 2: Head Hit Bonus
-            if (res.isHeadHit) {
-              this.fighterP2.superMeter = Math.min(100, this.fighterP2.superMeter + 5);
-              this.vfx.spawnHitSpark(p2Hitbox.x, p2Hitbox.y, '#ffd700', 72);
-            }
-
-            // Phase 7: Environmental background & ground reaction to combat impacts
-            this.arena.triggerImpactReaction(p2Hitbox.x, p2Hitbox.y, res.hitbox.knockback > 200 || p2Hitbox.type.startsWith('ULTIMATE'));
-
-            // Phase 5: Ultimate & Special impact explosions for P2 Shadow
-            if (p2Hitbox.type.startsWith('ULTIMATE')) {
-              this.arena.triggerUltimateSurge();
-              this.vfx.spawnEnergyExplosion(p2Hitbox.x, p2Hitbox.y, '#ba68c8', 32);
-              soundManager.playEnergyExplosion();
-              this.vfx.triggerScreenFlash('#ffffff', 0.8);
-            } else if (p2Hitbox.type === 'SKY_BREAKER' || p2Hitbox.type === 'VOID_IMPACT') {
-              this.vfx.spawnShockwave(p2Hitbox.x, this.fighterP2.floorY, '#ba68c8', 200);
-              soundManager.playSpecialAttack();
-            } else if (p2Hitbox.type === 'SPECIAL' || p2Hitbox.type === 'SHADOW_STRIKE' || p2Hitbox.type === 'PHANTOM_DASH') {
-              soundManager.playSpecialAttack();
-            } else if (isPunch) {
-              soundManager.playPunchHit();
-            } else {
-              soundManager.playKickHit();
-            }
-
-            this.p2Combo++;
-            this.fighterP2.comboCount = this.p2Combo;
-            this.comboResetTimer = 1.25;
-            if (this.p2Combo >= 2) {
-              this.vfx.spawnComboText(this.fighterP1.x, this.fighterP1.y - 120, this.p2Combo, false);
-            }
-          }
-
-          if (this.fighterP1.currentHealth <= 0) {
-            this.handleKnockout('P2');
-          }
-        }
-      }
+    if (defender.currentHealth <= 0) {
+      this.handleKnockout(attacker.id);
     }
   }
 
@@ -859,11 +1015,20 @@ export class GameEngine {
   private handleKnockout(winner: PlayerId): void {
     if (this.gameState === 'ROUND_OVER' || this.gameState === 'MATCH_OVER') return;
     this.gameState = 'ROUND_OVER';
+    this.koSlowMoTimer = 0.9;
     soundManager.playKOGong();
 
     const isP1 = winner === 'P1';
     const winningFighter = isP1 ? this.fighterP1 : this.fighterP2;
     const defeatedFighter = isP1 ? this.fighterP2 : this.fighterP1;
+    this.vfx.spawnDirectionalSlashSpark(
+      defeatedFighter.x,
+      defeatedFighter.y - 95,
+      winningFighter.facing,
+      winningFighter.appearance.accentColor || '#ffd700',
+      135,
+      -0.44 * winningFighter.facing
+    );
     const isPerfect = winningFighter.currentHealth >= winningFighter.maxHealth;
     const winnerName = winningFighter.name.toUpperCase();
     const winningMove = winningFighter.currentAttackType;

@@ -43,3 +43,7 @@ server.js
 capture_*.js
 render_*.js
 generate_*.py
+
+# Local tooling and ECC memory vault
+tools/
+.ecc/

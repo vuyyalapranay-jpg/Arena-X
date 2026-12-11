@@ -24,7 +24,7 @@ interface TournamentLobbyProps {
 }
 
 const ROOM_CODE_PATTERN = /^(SF2|AXT)-[A-Z0-9]{4,8}$/i;
-const newCode = () => `SF2-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+const newCode = () => `AXT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
 export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
   onBack,
@@ -40,9 +40,12 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
   const [state, setState] = useState<TournamentState | null>(null);
   const [error, setError] = useState('');
   const [joined, setJoined] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
   const [copied, setCopied] = useState(false);
   const shellRef = useRef<HTMLElement>(null);
   const copyTimeoutRef = useRef<number | null>(null);
+  const connectTimeoutRef = useRef<number | null>(null);
+  const timedOutRef = useRef<boolean>(false);
 
   // If initialCode or initialPassword changes via URL, update state
   useEffect(() => {
@@ -52,11 +55,25 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
 
   useEffect(() => {
     const offState = client.onState((s) => {
+      timedOutRef.current = false;
+      if (connectTimeoutRef.current) {
+        window.clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
+      }
       setState(s);
       setJoined(true);
+      setIsConnecting(false);
       setError('');
     });
     const offError = client.onError((err) => {
+      if (timedOutRef.current) {
+        return;
+      }
+      if (connectTimeoutRef.current) {
+        window.clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
+      }
+      setIsConnecting(false);
       setError(err);
     });
     return () => {
@@ -66,10 +83,15 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
       if (copyTimeoutRef.current) {
         window.clearTimeout(copyTimeoutRef.current);
       }
+      if (connectTimeoutRef.current) {
+        window.clearTimeout(connectTimeoutRef.current);
+      }
     };
   }, [client]);
 
   const handleConnect = () => {
+    if (isConnecting) return;
+
     const trimmedName = name.trim();
     const normalizedCode = code.toUpperCase().trim();
     const cleanPassword = password.trim();
@@ -79,15 +101,29 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
       return;
     }
     if (!ROOM_CODE_PATTERN.test(normalizedCode)) {
-      setError('Room code must be in the format SF2-XXXX or AXT-XXXX.');
+      setError('Room code must be in the format AXT-XXXX.');
       return;
     }
 
+    if (connectTimeoutRef.current) {
+      window.clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+
+    timedOutRef.current = false;
     setError('');
+    setIsConnecting(true);
     setCode(normalizedCode);
     localStorage.setItem('arena_x_player_name', trimmedName);
     client.connect(normalizedCode, trimmedName, cleanPassword || undefined);
-    setJoined(true);
+
+    connectTimeoutRef.current = window.setTimeout(() => {
+      connectTimeoutRef.current = null;
+      timedOutRef.current = true;
+      client.disconnect();
+      setIsConnecting(false);
+      setError('Tournament server is offline or unreachable. Start the backend server and try again.');
+    }, 2500);
 
     if (shellRef.current) {
       shellRef.current.scrollTop = 0;
@@ -95,8 +131,13 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
   };
 
   const handleLeaveLobby = () => {
+    if (connectTimeoutRef.current) {
+      window.clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
     client.disconnect();
     setJoined(false);
+    setIsConnecting(false);
     setState(null);
     setError('');
   };
@@ -167,20 +208,20 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
   const roomHasPassword = Boolean(state?.hasPassword || password.trim());
 
   return (
-    <main className="tournament-shell sf2-theme" ref={shellRef}>
-      {/* Shadow Fight Atmospheric Background Kanji Motif */}
-      <div className="sf2-kanji-watermark" aria-hidden="true">
+    <main className="tournament-shell ax-theme" ref={shellRef}>
+      {/* ARENA X Atmospheric Background Kanji Motif */}
+      <div className="ax-kanji-watermark" aria-hidden="true">
         <span>陰</span>
       </div>
 
       {/* Sleek Top Navigation Bar */}
       <header className="tournament-nav">
         <button className="t-nav-back" onClick={onBack}>
-          <ArrowLeft size={16} aria-hidden="true" /> Back to play
+          <ArrowLeft size={16} aria-hidden="true" /> MAIN MENU
         </button>
         <div className="t-brand">
-          <span className="t-brand-mark sf2-mark">SF</span>
-          <span>Shadow Fight 2 · Custom Room</span>
+          <span className="t-brand-mark ax-mark">AX</span>
+          <span>ARENA X · Tournament Room</span>
         </div>
         <div className="t-live">
           <div className="t-live-dot" aria-hidden="true" />
@@ -195,12 +236,12 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
             {/* Overview Card */}
             <section className="t-overview-card" aria-labelledby="tournament-title">
               <div className="t-badge-row">
-                <span className="t-kicker">Custom Battles & Bracket</span>
+                <span className="t-kicker">Custom Battles &amp; Bracket</span>
                 <span className="t-badge">Min 2 · Max 16</span>
               </div>
               <h1 id="tournament-title">2 to 16 Player Custom Match</h1>
               <p className="t-overview-desc">
-                Shadow Fight 2 custom multiplayer room. Host an intense 1v1 duel or a 16-player single-elimination tournament
+                ARENA X custom tournament room. Host an intense 1v1 duel or a 16-player single-elimination bracket
                 with room ID, optional password protection, and 1-click shareable invitation links.
               </p>
 
@@ -211,11 +252,11 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
                 </div>
                 <div className="t-feature-item">
                   <Lock size={16} aria-hidden="true" />
-                  <span>Private Security: Optional password lock & encrypted invitation links</span>
+                  <span>Private Security: Optional password lock &amp; encrypted invitation links</span>
                 </div>
                 <div className="t-feature-item">
                   <Swords size={16} aria-hidden="true" />
-                  <span>Authentic Combat: Head strikes (+25%), First-Strike bonus & SF2 style ratings</span>
+                  <span>Authentic Combat: Head strikes (+25%), First-Strike bonus &amp; ARENA X style ratings</span>
                 </div>
               </div>
 
@@ -225,7 +266,7 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
                 </div>
                 <div className="t-trophy-meta">
                   <strong>CHAMPIONSHIP VICTORY</strong>
-                  <span>Top placement honors & verified combat telemetry</span>
+                  <span>Top placement honors &amp; verified combat telemetry</span>
                 </div>
               </div>
             </section>
@@ -234,7 +275,7 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
             <section className="t-form-card" aria-labelledby="entry-title">
               <span className="t-kicker">Custom Room Gate</span>
               <h2 id="entry-title">Enter Custom Room</h2>
-              <p className="t-form-subtitle">Create a new private battle room or join using room ID & password.</p>
+              <p className="t-form-subtitle">Create a new private battle room or join using room ID &amp; password.</p>
 
               <div className="t-fields-group">
                 <div className="t-field">
@@ -246,7 +287,7 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
                       onChange={(e) => setName(e.target.value.slice(0, 14))}
                       onKeyDown={handleKeyDown}
                       maxLength={14}
-                      placeholder="e.g. Shadow, Kai, Lynx, Titan"
+                      placeholder="e.g. Kai, Shadow, Blaze, Frost"
                     />
                   </div>
                 </div>
@@ -261,7 +302,7 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
                       onChange={(e) => setCode(e.target.value.toUpperCase().trim())}
                       onKeyDown={handleKeyDown}
                       maxLength={12}
-                      placeholder="SF2-XXXX or AXT-XXXX"
+                      placeholder="AXT-XXXX"
                     />
                     <button
                       type="button"
@@ -292,8 +333,14 @@ export const TournamentLobby: React.FC<TournamentLobbyProps> = ({
                   </span>
                 </div>
 
-                <button type="button" className="t-btn-join" onClick={handleConnect}>
-                  <Swords size={18} aria-hidden="true" /> Join & Enter Battle Room
+                <button
+                  type="button"
+                  className="t-btn-join"
+                  disabled={isConnecting}
+                  onClick={handleConnect}
+                >
+                  <Swords size={18} aria-hidden="true" />
+                  <span>{isConnecting ? 'Connecting to Room...' : 'Join & Enter Battle Room'}</span>
                 </button>
               </div>
 

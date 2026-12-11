@@ -112,7 +112,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
       <div className="profile-overlay" onClick={onClose}>
         <div className="profile-container" onClick={(e) => e.stopPropagation()}>
           {/* Top Header Card */}
-          <div className="profile-header-card">
+          <div className={`profile-header-card profile-header--${profile.cosmetics.selectedBanner.toLowerCase()}`}>
             <div className="profile-user-left">
               <div className="profile-avatar-frame">
                 <img
@@ -374,7 +374,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                       </div>
 
                       <div className="detail-meta-row">
-                        <span className="badge-tag">{detailFighter.archetype}</span>
+                        <span className="badge-tag">{detailFighter.archetype.replace(/_/g, ' ')}</span>
                         <span className="badge-tag">{detailFighter.martialArt}</span>
                         <span className="badge-tag" style={{ color: detailFighter.colors.emissive }}>
                           {detailFighter.element}
@@ -533,7 +533,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                             <span className="score-text">
                               {m.playerScore} — {m.opponentScore}
                             </span>
-                            <span className="stage-name-sub">{m.stageId.replace('_', ' ')}</span>
+                            <span className="stage-name-sub">{m.stageId.replace(/_/g, ' ')}</span>
                           </div>
 
                           <div className="fighter-col opponent">
@@ -603,13 +603,13 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                       return (
                         <div
                           key={banner}
-                          className={`banner-choice-card ${isEquipped ? 'equipped' : ''}`}
+                          className={`banner-choice-card banner-card--${banner.toLowerCase()} ${isEquipped ? 'equipped' : ''}`}
                           onClick={() => {
                             soundManager.playMenuSelect();
                             progressionManager.equipCosmetic('BANNER', banner);
                           }}
                         >
-                          <div className="banner-name">{banner.replace('_', ' ')}</div>
+                          <div className="banner-name">{banner.replace(/_/g, ' ')}</div>
                           {isEquipped && <span className="equipped-tag">ACTIVE</span>}
                         </div>
                       );

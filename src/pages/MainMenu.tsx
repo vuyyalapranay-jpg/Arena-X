@@ -22,9 +22,7 @@ import {
   Flame,
   ChevronLeft,
   ChevronRight,
-  Shield,
-  Coins,
-  Crown
+  Coins
 } from 'lucide-react';
 import { GameMode, GameSettings, GraphicsQuality } from '../types';
 import { soundManager } from '../game/core/SoundManager';
@@ -52,7 +50,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onUpdateSettings,
   onOpenStageSelect,
   onOpenCharacterSelect,
-  currentStageName = 'ANCIENT TEMPLE',
+  currentStageName = 'SHADOW SUNSET',
   currentP1Name = 'KAI',
   currentP2Name = 'SHADOW',
   onOpenTournament,
@@ -221,29 +219,48 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
         {/* Player Profile & Currency */}
         <div className="top-bar-profile">
-          <div 
+          <div
             className="profile-pill-card"
+            role="button"
+            tabIndex={0}
+            aria-label="Open Player Profile"
             onClick={() => {
               soundManager.playMenuSelect();
               setIsProfileOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                soundManager.playMenuSelect();
+                setIsProfileOpen(true);
+              }
             }}
           >
             <span className="profile-rank-badge">{profile.rankTier}</span>
             <div className="profile-info-compact">
               <span className="profile-name-text">{profile.username}</span>
               <span className="profile-level-text">LEVEL {profile.level} • {profile.currentXp}/{profile.nextLevelXp} XP</span>
+              <div className="profile-xp-bar-track" aria-hidden="true">
+                <div
+                  className="profile-xp-bar-fill"
+                  style={{
+                    width: `${Math.min(100, Math.round((profile.currentXp / Math.max(1, profile.nextLevelXp)) * 100))}%`,
+                  }}
+                />
+              </div>
             </div>
           </div>
 
           <div className="profile-coins-display">
-            <Coins size={14} />
+            <Coins size={14} aria-hidden="true" />
             <span>{profile.coins} AX</span>
           </div>
 
           <div className="top-bar-actions">
-            <button 
+            <button
               className="icon-action-btn"
               title="Toggle Audio"
+              aria-label="Toggle Audio"
               onClick={() => {
                 const muted = soundManager.toggleMute();
                 onUpdateSettings({ ...settings, isMuted: muted });
@@ -252,9 +269,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               {settings.isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
 
-            <button 
+            <button
               className="icon-action-btn"
               title="Settings"
+              aria-label="Open Settings"
               onClick={() => {
                 soundManager.playMenuSelect();
                 setActiveModal('SETTINGS');
@@ -281,23 +299,67 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="btn-glow" />
             <div className="btn-content">
-              <Swords className="btn-icon" size={24} />
+              <Swords className="btn-icon" size={22} aria-hidden="true" />
               <div className="btn-text">
-                <span className="title">DUEL (VS AI OPPONENT)</span>
-                <span className="sub">Battle Against Autonomous AI • Combos, Spacing & Defense</span>
+                <span className="title">
+                  {settings.isLocal2P ? 'LOCAL VERSUS (1P vs 2P)' : `DUEL (VS ${settings.aiDifficulty || 'NORMAL'} AI)`}
+                </span>
+                <span className="sub">
+                  {settings.isLocal2P
+                    ? 'Shared 1v1 • WASD+FGH vs Arrows+JKL'
+                    : 'Autonomous AI • Combos, Parry & Spacing'}
+                </span>
               </div>
             </div>
-            <div className="btn-corner-cut" />
+            <span className="status-tag play-cta-tag">FIGHT</span>
           </button>
+
+          {/* COMPACT COMBAT MODE & AI DIFFICULTY BAR */}
+          <div className="menu-combat-config-strip" role="group" aria-label="Duel difficulty and opponent mode">
+            <div className="config-pill-group">
+              <button
+                type="button"
+                className={`config-pill-btn ${!settings.isLocal2P ? 'active' : ''}`}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  onUpdateSettings({ ...settings, isLocal2P: false });
+                }}
+              >
+                VS AI
+              </button>
+              <button
+                type="button"
+                className={`config-pill-btn ${settings.isLocal2P ? 'active' : ''}`}
+                onClick={() => {
+                  soundManager.playMenuSelect();
+                  onUpdateSettings({ ...settings, isLocal2P: true });
+                }}
+              >
+                LOCAL 2P
+              </button>
+            </div>
+            {!settings.isLocal2P && (
+              <div className="config-pill-group" aria-label="AI Difficulty">
+                {(['EASY', 'NORMAL', 'HARD'] as const).map((diff) => (
+                  <button
+                    key={diff}
+                    type="button"
+                    className={`config-pill-btn diff-${diff.toLowerCase()} ${(settings.aiDifficulty || 'NORMAL') === diff ? 'active' : ''}`}
+                    onClick={() => {
+                      soundManager.playMenuSelect();
+                      onUpdateSettings({ ...settings, aiDifficulty: diff });
+                    }}
+                  >
+                    {diff}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* ONLINE PLAY */}
           <button
             className="menu-btn standard-btn online-menu-btn"
-            style={{
-              borderColor: '#00e5ff',
-              background: 'linear-gradient(90deg, rgba(0, 229, 255, 0.15) 0%, rgba(10, 14, 24, 0.85) 100%)',
-              boxShadow: '0 0 20px rgba(0, 229, 255, 0.25)',
-            }}
             onMouseEnter={() => soundManager.playMenuHover()}
             onClick={() => {
               soundManager.playMenuSelect();
@@ -305,24 +367,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           >
             <div className="btn-content">
-              <Radio className="btn-icon" size={22} style={{ color: '#00e5ff' }} />
+              <Radio className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
-                <span className="title" style={{ color: '#00e5ff', fontWeight: 900 }}>ONLINE 1v1 NETPLAY</span>
+                <span className="title">ONLINE 1v1 NETPLAY</span>
                 <span className="sub">Ranked & Casual Matchmaking • Private Rooms</span>
               </div>
             </div>
-            <span className="status-tag phase2 active-tag" style={{ background: '#00e5ff', color: '#000000', fontWeight: 900 }}>
-              LIVE NETPLAY
-            </span>
+            <span className="status-tag tag-cyan">LIVE NETPLAY</span>
           </button>
 
           {/* SELECT FIGHTERS (16-Fighter Roster) */}
           <button
             className="menu-btn standard-btn char-select-btn"
-            style={{
-              borderColor: '#00e5ff',
-              background: 'linear-gradient(90deg, rgba(0, 229, 255, 0.15) 0%, rgba(10, 14, 24, 0.85) 100%)',
-            }}
             onMouseEnter={() => soundManager.playMenuHover()}
             onClick={() => {
               soundManager.playMenuSelect();
@@ -330,26 +386,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           >
             <div className="btn-content">
-              <User className="btn-icon" size={22} style={{ color: '#00e5ff' }} />
+              <User className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
-                <span className="title" style={{ color: '#00e5ff', fontWeight: 900 }}>
+                <span className="title">
                   SELECT FIGHTERS: {currentP1Name} vs {currentP2Name}
                 </span>
-                <span className="sub">16 Unique Combatants • Custom Martial Arts & Elemental Attacks</span>
+                <span className="sub">16 Martial Artists • Unique Styles & Ultimates</span>
               </div>
             </div>
-            <span className="status-tag phase2 active-tag" style={{ background: '#00e5ff', color: '#050810', fontWeight: 900 }}>
-              16 ROSTER
-            </span>
+            <span className="status-tag tag-cyan">16 ROSTER</span>
           </button>
 
           {/* SELECT ARENA */}
           <button
             className="menu-btn standard-btn stage-select-btn"
-            style={{
-              borderColor: '#ff00aa',
-              background: 'linear-gradient(90deg, rgba(255, 0, 170, 0.15) 0%, rgba(10, 14, 24, 0.85) 100%)',
-            }}
             onMouseEnter={() => soundManager.playMenuHover()}
             onClick={() => {
               soundManager.playMenuSelect();
@@ -357,17 +407,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           >
             <div className="btn-content">
-              <Sparkles className="btn-icon" size={22} style={{ color: '#ff00aa' }} />
+              <Sparkles className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
-                <span className="title" style={{ color: '#ff00aa', fontWeight: 900 }}>
-                  STAGE SELECT: {currentStageName}
-                </span>
-                <span className="sub">Six Original 2D Arenas • Parallax & Weather FX</span>
+                <span className="title">STAGE SELECT: {currentStageName}</span>
+                <span className="sub">7 Original 2.5D Arenas • Parallax & Weather FX</span>
               </div>
             </div>
-            <span className="status-tag phase2 active-tag" style={{ background: '#ff00aa', color: '#ffffff', fontWeight: 900 }}>
-              6 ARENAS
-            </span>
+            <span className="status-tag tag-crimson">7 ARENAS</span>
           </button>
 
           {/* TRAINING DOJO */}
@@ -380,53 +426,52 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           >
             <div className="btn-content">
-              <Play className="btn-icon" size={22} />
+              <Play className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
                 <span className="title">TRAINING DOJO</span>
-                <span className="sub">Practice combos & specials against training dummy</span>
+                <span className="sub">Practice combos & specials vs training dummy</span>
               </div>
             </div>
           </button>
 
           {/* ARCADE MODE */}
           <button
-            className="menu-btn standard-btn feature-badge-btn"
+            className="menu-btn standard-btn arcade-menu-btn"
             onMouseEnter={() => soundManager.playMenuHover()}
-            onClick={() => setActiveModal('ARCADE')}
+            onClick={() => {
+              soundManager.playMenuSelect();
+              setActiveModal('ARCADE');
+            }}
           >
             <div className="btn-content">
-              <Flame className="btn-icon" size={22} style={{ color: '#f59e0b' }} />
+              <Flame className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
                 <span className="title">ARCADE MODE</span>
-                <span className="sub">Classic 8-fighter ladder run & final boss showdown</span>
+                <span className="sub">8-Fighter Ladder Run & Boss Showdown</span>
               </div>
             </div>
-            <span className="status-tag phase2 active-tag" style={{ background: '#f59e0b', color: '#040714', fontWeight: 900 }}>
-              SOLO RUN
-            </span>
+            <span className="status-tag tag-amber">SOLO RUN</span>
           </button>
 
           {/* TOURNAMENT (16-Player Bracket) */}
           <button
-            className="menu-btn standard-btn feature-badge-btn"
+            className="menu-btn standard-btn tournament-menu-btn"
             onMouseEnter={() => soundManager.playMenuHover()}
             onClick={() => { soundManager.playMenuSelect(); onOpenTournament?.(); }}
           >
             <div className="btn-content">
-              <Trophy className="btn-icon" size={22} style={{ color: '#eab308' }} />
+              <Trophy className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
                 <span className="title">TOURNAMENT ROOM</span>
-                <span className="sub">4 to 16 Contenders • Automated Single-Elimination Bracket</span>
+                <span className="sub">2–16 Contenders • Password Rooms & Brackets</span>
               </div>
             </div>
-            <span className="status-tag phase4" style={{ borderColor: '#eab308', color: '#eab308' }}>
-              4–16 PLAYERS
-            </span>
+            <span className="status-tag tag-gold">2–16 PLAYERS</span>
           </button>
 
           {/* PROFILE */}
           <button
-            className="menu-btn standard-btn feature-badge-btn"
+            className="menu-btn standard-btn profile-menu-btn"
             onMouseEnter={() => soundManager.playMenuHover()}
             onClick={() => {
               soundManager.playMenuSelect();
@@ -434,15 +479,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           >
             <div className="btn-content">
-              <User className="btn-icon" size={22} />
+              <User className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
                 <span className="title">PROFILE</span>
-                <span className="sub">Player overview, XP rank, fighter unlocks & match history</span>
+                <span className="sub">XP Rank, Fighter Unlocks & Match History</span>
               </div>
             </div>
-            <span className="status-tag active" style={{ color: '#00e5ff', borderColor: '#00e5ff' }}>
-              ACTIVE
-            </span>
+            <span className="status-tag tag-active">ACTIVE</span>
           </button>
 
           {/* SETTINGS */}
@@ -455,10 +498,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           >
             <div className="btn-content">
-              <SettingsIcon className="btn-icon" size={22} />
+              <SettingsIcon className="btn-icon" size={20} aria-hidden="true" />
               <div className="btn-text">
                 <span className="title">SETTINGS</span>
-                <span className="sub">Graphics presets, audio levels & control options</span>
+                <span className="sub">Graphics presets, audio levels & controls</span>
               </div>
             </div>
           </button>
@@ -466,71 +509,109 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
         {/* RIGHT COLUMN: FEATURED FIGHTER STAGE */}
         <div className="menu-fighter-stage">
-          {/* Elemental Aura */}
-          <div 
-            className="fighter-stage-aura" 
-            style={{ 
-              background: `radial-gradient(circle, ${currentHero.colors.aura}44 0%, ${currentHero.colors.projectile}22 45%, transparent 70%)` 
-            }} 
-          />
-
-          {/* Pedestal Light Shadow */}
-          <div 
-            className="fighter-stage-pedestal" 
-            style={{
-              background: `radial-gradient(ellipse at center, ${currentHero.colors.aura}66 0%, ${currentHero.colors.projectile}33 50%, transparent 80%)`
-            }}
-          />
-
-          {/* Character Cycle Controls */}
-          <div className="stage-hero-cycle-controls">
-            <button className="hero-cycle-btn" onClick={handlePrevHero} title="Previous Fighter">
-              <ChevronLeft size={16} />
-            </button>
-            <button className="hero-cycle-btn" onClick={handleNextHero} title="Next Fighter">
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          {/* Full-Height Standee Character Artwork */}
-          <img 
-            src={`/assets/characters_full/${currentHero.id.toLowerCase()}.png`}
-            alt={currentHero.name}
-            className="fighter-stage-standee"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = '/assets/characters_full/01_kai.png';
-            }}
-          />
-
-          {/* Fighter Info Card */}
-          <div className="fighter-stage-info-card">
-            <div className="stage-fighter-name-row">
-              <span className="stage-fighter-name">{currentHero.name}</span>
-              <span 
-                className="status-tag"
-                style={{ 
-                  background: `${currentHero.colors.aura}33`,
-                  borderColor: currentHero.colors.aura,
-                  color: '#ffffff'
-                }}
-              >
-                {currentHero.element}
+          <div className="fighter-showcase-header">
+            <div className="showcase-header-meta">
+              <span className="showcase-kicker">FEATURED COMBATANT</span>
+              <span className="showcase-counter">
+                {String(featuredIndex + 1).padStart(2, '0')} / {String(ROSTER_ARRAY.length).padStart(2, '0')}
               </span>
             </div>
-            <div className="stage-fighter-title">{currentHero.title}</div>
+            <div className="stage-hero-cycle-controls">
+              <button
+                className="hero-cycle-btn"
+                onClick={handlePrevHero}
+                title="Previous Fighter"
+                aria-label="Previous Featured Fighter"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                className="hero-cycle-btn"
+                onClick={handleNextHero}
+                title="Next Fighter"
+                aria-label="Next Featured Fighter"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
 
-            <div className="stage-fighter-specs">
-              <div className="stage-fighter-spec-item">
-                <span>Martial Art:</span>
-                <strong>{currentHero.martialArt.split('&')[0]}</strong>
+          <div className="fighter-showcase-body">
+            <div className="fighter-standee-wrap">
+              <div
+                className="fighter-stage-aura"
+                style={{
+                  background: `radial-gradient(circle, ${currentHero.colors.aura}44 0%, ${currentHero.colors.projectile}18 48%, transparent 72%)`,
+                }}
+              />
+              <div
+                className="fighter-stage-pedestal"
+                style={{
+                  background: `radial-gradient(ellipse at center, ${currentHero.colors.aura}77 0%, ${currentHero.colors.projectile}2a 52%, transparent 80%)`,
+                }}
+              />
+              <img
+                src={`/assets/characters_full/${currentHero.id.toLowerCase()}.png`}
+                alt={currentHero.name}
+                className="fighter-stage-standee"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = '/assets/characters_full/kai.png';
+                }}
+              />
+            </div>
+
+            <div className="fighter-stage-info-card">
+              <div className="stage-fighter-name-row">
+                <span className="stage-fighter-name">{currentHero.name}</span>
+                <span
+                  className="stage-element-pill"
+                  style={{
+                    background: `${currentHero.colors.aura}26`,
+                    borderColor: currentHero.colors.aura,
+                    color: '#f8fafc',
+                  }}
+                >
+                  {currentHero.element}
+                </span>
               </div>
-              <div className="stage-fighter-spec-item">
-                <span>Archetype:</span>
-                <strong>{currentHero.archetype}</strong>
+              <div className="stage-fighter-title">{currentHero.title}</div>
+
+              <div className="stage-fighter-specs">
+                <div className="stage-fighter-spec-item">
+                  <span>Martial Art</span>
+                  <strong>{currentHero.martialArt.split('&')[0].trim()}</strong>
+                </div>
+                <div className="stage-fighter-spec-item">
+                  <span>Archetype</span>
+                  <strong>{currentHero.archetype.replace(/_/g, ' ')}</strong>
+                </div>
+                <div className="stage-fighter-spec-item">
+                  <span>Ultimate</span>
+                  <strong className="spec-ultimate">{currentHero.specials.ultimate.name}</strong>
+                </div>
               </div>
-              <div className="stage-fighter-spec-item">
-                <span>Ultimate:</span>
-                <strong style={{ color: '#00e5ff' }}>{currentHero.specials.ultimate.name}</strong>
+
+              <div className="stage-fighter-stat-bars">
+                {[
+                  { label: 'POWER', val: currentHero.stats.power, color: '#E11D48' },
+                  { label: 'SPEED', val: currentHero.stats.speed, color: '#0EA5E9' },
+                  { label: 'DEFENSE', val: currentHero.stats.defense, color: '#F59E0B' },
+                  { label: 'REACH', val: currentHero.stats.reach, color: '#10B981' },
+                ].map((stat) => (
+                  <div className="showcase-stat-row" key={stat.label}>
+                    <span className="showcase-stat-label">{stat.label}</span>
+                    <div className="showcase-stat-track">
+                      <div
+                        className="showcase-stat-fill"
+                        style={{
+                          width: `${(stat.val / 5) * 100}%`,
+                          background: stat.color,
+                        }}
+                      />
+                    </div>
+                    <span className="showcase-stat-num">{stat.val}/5</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -540,158 +621,34 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* 3. BOTTOM TICKER BAR (FULL WIDTH) */}
       <footer className="menu-ticker-bar">
         <div className="ticker-item-urgent">
-          <Flame size={14} color="#f59e0b" />
-          <span>TOURNAMENT SEASON 1 PRE-QUALIFIERS ACTIVE • COMPLETE MATCHES TO EARN +250 AX COINS</span>
+          <Flame size={13} color="#f59e0b" aria-hidden="true" />
+          <span>SEASON 1 QUALIFIERS LIVE • +250 AX COINS PER MILESTONE</span>
         </div>
 
         <div className="ticker-controls-guide">
-          <span>CONTROLS:</span>
-          <span><strong className="ticker-key-badge">[A / D]</strong> MOVE</span>
+          <span className="ticker-guide-label">CONTROLS:</span>
+          <span><strong className="ticker-key-badge">[A/D]</strong> MOVE</span>
           <span><strong className="ticker-key-badge">[W]</strong> JUMP</span>
-          <span><strong className="ticker-key-badge">[F]</strong> PUNCH</span>
-          <span><strong className="ticker-key-badge">[G]</strong> KICK</span>
+          <span><strong className="ticker-key-badge">[F/R]</strong> PUNCH</span>
+          <span><strong className="ticker-key-badge">[G/T]</strong> KICK</span>
           <span><strong className="ticker-key-badge">[H]</strong> BLOCK</span>
           <span><strong className="ticker-key-badge">[SPACE]</strong> SPECIAL</span>
+          <span><strong className="ticker-key-badge">[V]</strong> ULT</span>
         </div>
       </footer>
-
-      {/* --- MODAL: 16-PLAYER TOURNAMENT BRACKET --- */}
-      {activeModal === 'TOURNAMENT' && (
-        <div className="modal-backdrop">
-          <div className="tournament-modal-card">
-            <button className="modal-close-btn" onClick={() => setActiveModal(null)}>
-              <X size={20} />
-            </button>
-            <div className="preview-phase-pill" style={{ background: '#f59e0b', color: '#000000' }}>
-              PHASE 10: 16-PLAYER SINGLE ELIMINATION
-            </div>
-            <h2 className="preview-title" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Trophy size={24} color="#f59e0b" />
-              ARENA X CHAMPIONSHIP BRACKET
-            </h2>
-            <div className="preview-divider" />
-            <p className="preview-description">
-              Single-elimination championship featuring all 16 ARENA X warriors. Win 4 consecutive 1v1 matches to claim the Grand Champion title and 5,000 AX Coins!
-            </p>
-
-            <div className="tournament-bracket-tree">
-              {/* ROUND 1 (8 MATCHES) */}
-              <div className="bracket-round-col">
-                <div className="bracket-round-header">ROUND OF 16</div>
-                {[
-                  ['KAI', 'SHADOW', '2 - 1', true],
-                  ['BLAZE', 'FROST', '2 - 0', true],
-                  ['VOLT', 'TERRA', '1 - 2', false],
-                  ['PHANTOM', 'RONIN', '2 - 1', true],
-                  ['VIPER', 'TITAN', '2 - 0', true],
-                  ['NOVA', 'REAPER', '1 - 2', false],
-                  ['AETHER', 'RYUZEN', '2 - 1', true],
-                  ['ECLIPSE', 'ZENITH', '0 - 2', false],
-                ].map(([f1, f2, score, f1Wins], idx) => (
-                  <div key={idx} className="bracket-match-node">
-                    <div className={`bracket-fighter-slot ${f1Wins ? 'winner' : ''}`}>
-                      <span>{f1}</span>
-                      <span className="bracket-score">{f1Wins ? '2' : '0/1'}</span>
-                    </div>
-                    <div className={`bracket-fighter-slot ${!f1Wins ? 'winner' : ''}`}>
-                      <span>{f2}</span>
-                      <span className="bracket-score">{!f1Wins ? '2' : '0/1'}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* QUARTERFINALS (4 MATCHES) */}
-              <div className="bracket-round-col">
-                <div className="bracket-round-header">QUARTERFINALS</div>
-                {[
-                  ['KAI', 'BLAZE', '2 - 1', true],
-                  ['TERRA', 'PHANTOM', '1 - 2', false],
-                  ['VIPER', 'REAPER', '2 - 1', true],
-                  ['AETHER', 'ZENITH', '1 - 2', false],
-                ].map(([f1, f2, score, f1Wins], idx) => (
-                  <div key={idx} className="bracket-match-node">
-                    <div className={`bracket-fighter-slot ${f1Wins ? 'winner' : ''}`}>
-                      <span>{f1}</span>
-                      <span className="bracket-score">{f1Wins ? '2' : '1'}</span>
-                    </div>
-                    <div className={`bracket-fighter-slot ${!f1Wins ? 'winner' : ''}`}>
-                      <span>{f2}</span>
-                      <span className="bracket-score">{!f1Wins ? '2' : '1'}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* SEMIFINALS (2 MATCHES) */}
-              <div className="bracket-round-col">
-                <div className="bracket-round-header">SEMIFINALS</div>
-                {[
-                  ['KAI', 'PHANTOM', '2 - 0', true],
-                  ['VIPER', 'ZENITH', '1 - 2', false],
-                ].map(([f1, f2, score, f1Wins], idx) => (
-                  <div key={idx} className="bracket-match-node">
-                    <div className={`bracket-fighter-slot ${f1Wins ? 'winner' : ''}`}>
-                      <span>{f1}</span>
-                      <span className="bracket-score">{f1Wins ? '2' : '0/1'}</span>
-                    </div>
-                    <div className={`bracket-fighter-slot ${!f1Wins ? 'winner' : ''}`}>
-                      <span>{f2}</span>
-                      <span className="bracket-score">{!f1Wins ? '2' : '0/1'}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* GRAND FINAL (1 MATCH) */}
-              <div className="bracket-round-col">
-                <div className="bracket-round-header" style={{ color: '#f59e0b' }}>
-                  GRAND FINALS
-                </div>
-                <div className="bracket-match-node" style={{ borderColor: '#f59e0b', background: 'rgba(245, 158, 11, 0.08)' }}>
-                  <div className="bracket-fighter-slot winner" style={{ fontSize: '13px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Crown size={14} color="#f59e0b" />
-                      <span>KAI</span>
-                    </div>
-                    <span className="bracket-score">3</span>
-                  </div>
-                  <div className="bracket-fighter-slot" style={{ fontSize: '13px' }}>
-                    <span>ZENITH</span>
-                    <span className="bracket-score">1</span>
-                  </div>
-                </div>
-
-                <div style={{ textAlign: 'center', marginTop: '16px' }}>
-                  <button 
-                    className="arena-btn primary-btn"
-                    onClick={() => {
-                      soundManager.playMenuSelect();
-                      setActiveModal(null);
-                      onStartGame('VERSUS');
-                    }}
-                  >
-                    ENTER TOURNAMENT QUEUE
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* --- MODAL: ARCADE LADDER --- */}
       {activeModal === 'ARCADE' && (
         <div className="modal-backdrop">
           <div className="feature-preview-card" style={{ maxWidth: '640px' }}>
-            <button className="modal-close-btn" onClick={() => setActiveModal(null)}>
+            <button className="modal-close-btn" aria-label="Close Arcade Modal" onClick={() => setActiveModal(null)}>
               <X size={20} />
             </button>
             <div className="preview-phase-pill" style={{ background: '#f59e0b', color: '#000000' }}>
               SOLO RUN
             </div>
             <h2 className="preview-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Flame size={24} color="#f59e0b" />
+              <Flame size={24} color="#f59e0b" aria-hidden="true" />
               ARCADE LADDER CHALLENGE
             </h2>
             <div className="preview-divider" />
@@ -699,21 +656,33 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               Battle through an 8-fighter gauntlet against increasing AI difficulties. Defeat the final master boss without continuing to earn the legendary Master Belt.
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '20px 0' }}>
-              {['STAGE 1: KAI vs SHADOW (Novice)', 'STAGE 2: BLAZE (Striker)', 'STAGE 3: FROST (Zoner)', 'STAGE 4: VOLT (Speedster)', 'STAGE 5: TERRA (Titan Armor)', 'STAGE 6: RONIN (Blade Master)', 'STAGE 7: REAPER (Shadow Phantom)', 'STAGE 8 (FINAL BOSS): ZENITH (Solar Emperor)'].map((stg, i) => (
-                <div key={i} style={{ padding: '8px 14px', background: i === 7 ? 'rgba(245, 158, 11, 0.15)' : 'rgba(14, 20, 32, 0.75)', border: i === 7 ? '1px solid #f59e0b' : '1px solid rgba(255,255,255,0.08)', borderRadius: '4px', fontSize: '12px', fontWeight: i === 7 ? 900 : 600, color: i === 7 ? '#f59e0b' : '#e2e8f0', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{stg}</span>
-                  <span>{i === 7 ? '⭐ BOSS' : `+${(i+1)*50} XP`}</span>
+            <div className="arcade-ladder-list">
+              {[
+                `STAGE 1: ${currentP1Name.toUpperCase()} vs SHADOW (Novice)`,
+                'STAGE 2: BLAZE (Striker)',
+                'STAGE 3: FROST (Zoner)',
+                'STAGE 4: VOLT (Speedster)',
+                'STAGE 5: TERRA (Titan Armor)',
+                'STAGE 6: RONIN (Blade Master)',
+                'STAGE 7: REAPER (Shadow Phantom)',
+                'STAGE 8 (FINAL BOSS): ZENITH — Solar Emperor',
+              ].map((stg, i) => (
+                <div
+                  key={i}
+                  className={`arcade-ladder-row ${i === 7 ? 'is-boss' : ''}`}
+                >
+                  <span className="arcade-stage-label">{stg}</span>
+                  <span className="arcade-stage-reward">{i === 7 ? '⭐ BOSS' : `+${(i + 1) * 50} XP`}</span>
                 </div>
               ))}
             </div>
 
-            <button 
+            <button
               className="arena-btn primary-btn full-width"
               onClick={() => {
                 soundManager.playMenuSelect();
                 setActiveModal(null);
-                onStartGame('VERSUS');
+                onStartGame('ARCADE');
               }}
             >
               START ARCADE RUN

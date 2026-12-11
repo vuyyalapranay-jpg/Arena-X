@@ -2,18 +2,18 @@
 // PREMIUM 2.5D FIGHTING GAME STAGE SELECTION MODAL (2XKO & UNDER NIGHT AESTHETICS)
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { STAGE_LIST, StageDefinition, StageId } from '../game/stages/StageConfig';
+import { STAGE_LIST, StageId } from '../game/stages/StageConfig';
 import { soundManager } from '../game/core/SoundManager';
 import { 
   Check, 
   ChevronLeft, 
   ChevronRight, 
   Sparkles, 
-  ShieldAlert, 
   Flame, 
   Snowflake, 
   Building2, 
   TreePine, 
+  Sun,
   X,
   Play
 } from 'lucide-react';
@@ -72,9 +72,9 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' || e.key === 'KeyD') {
+      if (e.key === 'ArrowRight' || e.code === 'KeyD') {
         handleNext();
-      } else if (e.key === 'ArrowLeft' || e.key === 'KeyA') {
+      } else if (e.key === 'ArrowLeft' || e.code === 'KeyA') {
         handlePrev();
       } else if (e.key === 'Enter') {
         handleConfirm();
@@ -91,6 +91,7 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
 
   const getStageIcon = (id: StageId) => {
     switch (id) {
+      case 'SHADOW_SUNSET': return <Sun size={18} className="stage-icon-sunset" />;
       case 'NEON_CITY': return <Building2 size={18} className="stage-icon-neon" />;
       case 'ANCIENT_TEMPLE': return <Sparkles size={18} className="stage-icon-temple" />;
       case 'VOLCANIC_BATTLEFIELD': return <Flame size={18} className="stage-icon-lava" />;
@@ -112,11 +113,15 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
         {/* Top Header */}
         <header className="stage-select-header">
           <div className="header-titles">
-            <span className="stage-select-badge">PHASE 7 • 2.5D ENVIRONMENT SUITE</span>
+            <span className="stage-select-badge">ARENA X • 2.5D BATTLEGROUNDS</span>
             <h2 className="stage-select-title">SELECT BATTLE ARENA</h2>
           </div>
           {onClose && (
-            <button className="stage-select-close-btn" onClick={onClose}>
+            <button
+              className="stage-select-close-btn"
+              onClick={onClose}
+              aria-label="Close Stage Selection"
+            >
               <X size={20} />
             </button>
           )}
@@ -156,13 +161,13 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
           {/* Stage Info Meta Overlay */}
           <div className="stage-hero-info">
             <div className="stage-hero-header-row">
-              <div>
+              <div className="stage-hero-meta-row">
                 <span className="stage-hero-subtitle">{activeStage.subtitle}</span>
-                <h3 className="stage-hero-name">{activeStage.name}</h3>
+                <div className="stage-hero-index-pill">
+                  {selectedIndex + 1} / {STAGE_LIST.length}
+                </div>
               </div>
-              <div className="stage-hero-index-pill">
-                {selectedIndex + 1} / {STAGE_LIST.length}
-              </div>
+              <h3 className="stage-hero-name">{activeStage.name}</h3>
             </div>
 
             <p className="stage-hero-desc">{activeStage.description}</p>
@@ -184,7 +189,7 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
           </div>
         </div>
 
-        {/* Bottom Horizontal Thumbnails Strip (All 6 Arenas) */}
+        {/* Bottom Horizontal Thumbnails Strip (All 7 Arenas) */}
         <div className="stage-cards-carousel">
           {STAGE_LIST.map((stage, idx) => {
             const isSelected = stage.id === selectedId;

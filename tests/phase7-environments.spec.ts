@@ -12,7 +12,7 @@ test.describe('ARENA X — Phase 7: Advanced Arenas, Environments & 2.5D Visual 
     fs.mkdirSync(screenshotDir, { recursive: true });
   });
 
-  test('Stage Selection Screen & All Six 2.5D Arenas Render Correctly with Parallax & Atmosphere', async ({ page }, testInfo) => {
+  test('Stage Selection Screen & All Seven 2.5D Arenas Render Correctly with Parallax & Atmosphere', async ({ page }, testInfo) => {
     const projectName = testInfo.project.name.toLowerCase().replace(/\s+/g, '-');
 
     // Collect any unexpected console errors
@@ -45,11 +45,11 @@ test.describe('ARENA X — Phase 7: Advanced Arenas, Environments & 2.5D Visual 
     await page.screenshot({ path: stageSelectScreenshot });
     console.log(`Saved screenshot: ${stageSelectScreenshot}`);
 
-    // Verify all 6 stage cards are present in carousel
+    // Verify all 7 stage cards are present in carousel
     const stageCards = page.locator('.stage-thumb-card');
-    await expect(stageCards).toHaveCount(6);
+    await expect(stageCards).toHaveCount(7);
 
-    // 3. Confirm selection to set Ancient Temple, then Launch Fight via Play Button
+    // 3. Confirm selection to set Shadow Sunset, then Launch Fight via Play Button
     const confirmBtn = page.locator('.stage-confirm-btn');
     await expect(confirmBtn).toBeEnabled();
     await confirmBtn.click();
@@ -63,8 +63,15 @@ test.describe('ARENA X — Phase 7: Advanced Arenas, Environments & 2.5D Visual 
     // Wait for Round Intro to complete and fighting to begin
     await page.waitForTimeout(2200);
 
-    // List of all 6 arenas to test sequentially
+    // Disable P2 AI so fighters stay grounded in neutral stance while inspecting all 7 arenas
+    await page.evaluate(() => {
+      // @ts-ignore
+      window.__ARENA_X_ENGINE__?.setP2AI(false);
+    });
+
+    // List of all 7 arenas to test sequentially
     const stagesToTest = [
+      { id: 'SHADOW_SUNSET', name: 'Shadow Sunset' },
       { id: 'ANCIENT_TEMPLE', name: 'Ancient Temple' },
       { id: 'NEON_CITY', name: 'Neon City' },
       { id: 'VOLCANIC_BATTLEFIELD', name: 'Volcanic Battlefield' },
@@ -135,7 +142,7 @@ test.describe('ARENA X — Phase 7: Advanced Arenas, Environments & 2.5D Visual 
     await page.keyboard.up('KeyD');
     await page.waitForTimeout(300);
 
-    const parallaxScreenshot = path.join(screenshotDir, `${projectName}-7-parallax-movement.png`);
+    const parallaxScreenshot = path.join(screenshotDir, `${projectName}-8-parallax-movement.png`);
     await page.screenshot({ path: parallaxScreenshot });
     console.log(`Saved screenshot: ${parallaxScreenshot}`);
 

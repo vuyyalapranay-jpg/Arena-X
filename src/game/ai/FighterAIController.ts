@@ -1,25 +1,112 @@
 // src/game/ai/FighterAIController.ts
-// Autonomous Fighting Game AI Opponent with Humanized Pacing, Reaction Latency, and Spacing
+// Autonomous Fighting Game AI Opponent with 5 Personalities, Stamina Awareness,
+// Opponent Animation/Recovery Adaptation, and Anti-Spam Attack Variety
 
 import { FighterInputs } from '../../types';
 import { AnimeFighter2D } from '../2d/AnimeFighter2D';
 
 export type AIDifficulty = 'EASY' | 'NORMAL' | 'HARD';
+export type AIPersonality = 'AGGRESSIVE' | 'DEFENSIVE' | 'TECHNICAL' | 'BALANCED' | 'EXPERT';
+
+interface PersonalityProfile {
+  aggression: number;
+  blockChance: number;
+  parryChance: number;
+  dodgeChance: number;
+  punishChance: number;
+  grappleChance: number;
+  hesitationChance: number;
+  reactionBias: number; // multiplier on reaction latency (lower = faster)
+}
+
+type AttackOptionId =
+  | 'PUNCH_LIGHT'
+  | 'PUNCH_HEAVY'
+  | 'UPPERCUT'
+  | 'KICK_LIGHT'
+  | 'KICK_HEAVY'
+  | 'KICK_LOW'
+  | 'GRAPPLE'
+  | 'SPECIAL';
+
+const PERSONALITY_PROFILES: Record<AIPersonality, PersonalityProfile> = {
+  AGGRESSIVE: {
+    aggression: 0.86,
+    blockChance: 0.30,
+    parryChance: 0.08,
+    dodgeChance: 0.14,
+    punishChance: 0.85,
+    grappleChance: 0.25,
+    hesitationChance: 0.06,
+    reactionBias: 1.0,
+  },
+  DEFENSIVE: {
+    aggression: 0.22,
+    blockChance: 0.85,
+    parryChance: 0.28,
+    dodgeChance: 0.36,
+    punishChance: 0.55,
+    grappleChance: 0.10,
+    hesitationChance: 0.35,
+    reactionBias: 0.85,
+  },
+  TECHNICAL: {
+    aggression: 0.58,
+    blockChance: 0.78,
+    parryChance: 0.30,
+    dodgeChance: 0.30,
+    punishChance: 0.90,
+    grappleChance: 0.22,
+    hesitationChance: 0.15,
+    reactionBias: 0.75,
+  },
+  BALANCED: {
+    aggression: 0.50,
+    blockChance: 0.58,
+    parryChance: 0.16,
+    dodgeChance: 0.20,
+    punishChance: 0.70,
+    grappleChance: 0.18,
+    hesitationChance: 0.20,
+    reactionBias: 0.95,
+  },
+  EXPERT: {
+    aggression: 0.72,
+    blockChance: 0.86,
+    parryChance: 0.36,
+    dodgeChance: 0.32,
+    punishChance: 0.95,
+    grappleChance: 0.26,
+    hesitationChance: 0.08,
+    reactionBias: 0.65,
+  },
+};
 
 export class FighterAIController {
   public difficulty: AIDifficulty;
-  public enabled: boolean = true;
+  public personality: AIPersonality;
+  public enabled = true;
 
-  private decisionTimer: number = 0;
+  private decisionTimer = 0;
   private currentInputs: FighterInputs;
-  private attackCooldown: number = 0;
-  private hesitationTimer: number = 0;
-  private opponentAttackDuration: number = 0;
+  private attackCooldown = 0;
+  private hesitationTimer = 0;
+  private opponentAttackDuration = 0;
   private lastOpponentAttack: string | null = null;
+  private recentAttacks: AttackOptionId[] = [];
 
-  constructor(difficulty: AIDifficulty = 'NORMAL') {
+  constructor(difficulty: AIDifficulty = 'NORMAL', personality: AIPersonality = 'BALANCED') {
     this.difficulty = difficulty;
+    this.personality = personality;
     this.currentInputs = this.emptyInputs();
+  }
+
+  public setPersonality(personality: AIPersonality): void {
+    this.personality = personality;
+  }
+
+  public getPersonality(): AIPersonality {
+    return this.personality;
   }
 
   public reset(): void {
@@ -28,6 +115,7 @@ export class FighterAIController {
     this.hesitationTimer = 0;
     this.opponentAttackDuration = 0;
     this.lastOpponentAttack = null;
+    this.recentAttacks = [];
     this.currentInputs = this.emptyInputs();
   }
 
@@ -45,6 +133,12 @@ export class FighterAIController {
       kickHeavy: false,
       block: false,
       run: false,
+      dodgeLeft: false,
+      dodgeRight: false,
+      backstep: false,
+      dashFwd: false,
+      grapple: false,
+      parry: false,
       charge: false,
       special: false,
       ultimate: false,
@@ -52,17 +146,15 @@ export class FighterAIController {
   }
 
   /**
-   * Evaluates opponent state, distance, and combat situations to compute realistic fighter inputs.
-   * Incorporates humanized reaction delay and thinking/breathing pauses so the player has time to strike and think.
+   * Evaluates opponent state, distance, stamina, and combat timing to compute fighter inputs.
    */
   public update(self: AnimeFighter2D, opponent: AnimeFighter2D, dt: number): FighterInputs {
     if (!this.enabled) return this.emptyInputs();
 
     this.decisionTimer -= dt;
-    this.attackCooldown -= dt;
-    this.hesitationTimer -= dt;
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    this.hesitationTimer = Math.max(0, this.hesitationTimer - dt);
 
-    // Track how long the opponent's current attack has been winding up
     if (opponent.currentAttackType !== null) {
       if (this.lastOpponentAttack === opponent.currentAttackType) {
         this.opponentAttackDuration += dt;
@@ -75,52 +167,58 @@ export class FighterAIController {
       this.opponentAttackDuration = 0;
     }
 
-    // Reaction times aligned with human neurological baselines:
-    // Easy: ~450ms | Normal: ~280ms | Hard: ~180ms
     const decisionInterval =
-      this.difficulty === 'HARD' ? 0.18 : this.difficulty === 'NORMAL' ? 0.28 : 0.45;
+      this.difficulty === 'HARD' ? 0.16 : this.difficulty === 'NORMAL' ? 0.25 : 0.40;
 
     if (this.decisionTimer <= 0) {
       this.decisionTimer = decisionInterval;
-      this.currentInputs = this.makeDecision(self, opponent);
+      this.currentInputs = this.evaluateAction(self, opponent);
     }
 
     return this.currentInputs;
   }
 
-  private makeDecision(self: AnimeFighter2D, opponent: AnimeFighter2D): FighterInputs {
+  /**
+   * Executes a single tactical decision cycle considering personality, distance,
+   * stamina budget, opponent animation/recovery, and anti-spam attack variety.
+   */
+  public evaluateAction(self: AnimeFighter2D, opponent: AnimeFighter2D): FighterInputs {
     const inputs = this.emptyInputs();
+    const profile = PERSONALITY_PROFILES[this.personality] ?? PERSONALITY_PROFILES.BALANCED;
 
     const dx = opponent.x - self.x;
     const distance = Math.abs(dx);
-    const dirToOpponent = dx > 0 ? 1 : -1;
+    const dirToOpponent: 1 | -1 = dx >= 0 ? 1 : -1;
 
-    // Difficulty-tuned parameters
-    const blockChance =
-      this.difficulty === 'HARD' ? 0.70 : this.difficulty === 'NORMAL' ? 0.45 : 0.25;
-    const attackAggression =
-      this.difficulty === 'HARD' ? 0.60 : this.difficulty === 'NORMAL' ? 0.38 : 0.22;
-    // Human reaction window before AI can recognize and react to an incoming attack
-    const reactionLatency =
-      this.difficulty === 'HARD' ? 0.16 : this.difficulty === 'NORMAL' ? 0.26 : 0.40;
-    // Cooldown duration after an attack to give the player an opening to punish or strike back
-    const baseAttackCooldown =
-      this.difficulty === 'HARD' ? 0.35 : this.difficulty === 'NORMAL' ? 0.65 : 1.05;
+    const diffMultiplier =
+      this.difficulty === 'HARD' ? 1.15 : this.difficulty === 'NORMAL' ? 1.0 : 0.72;
+    const baseReaction =
+      this.difficulty === 'HARD' ? 0.14 : this.difficulty === 'NORMAL' ? 0.24 : 0.38;
+    const reactionLatency = baseReaction * profile.reactionBias;
+
+    const selfStamina = self.stamina ?? 100;
+    const isLowStamina = selfStamina <= 15;
 
     // ==============================================================
-    // 1. DEFENSIVE REACTION (Humanized Reaction Latency)
+    // 1. DEFENSIVE REACTION TO ACTIVE INCOMING ATTACK
     // ==============================================================
-    // The AI only blocks if the attack has been active longer than its reaction latency!
-    // Fast strikes will hit before the AI can react, giving the player satisfying hit confirms.
-    if (
-      opponent.currentAttackType !== null &&
-      distance < 360 &&
-      this.opponentAttackDuration >= reactionLatency
-    ) {
-      if (Math.random() < blockChance) {
+    const oppAtk = opponent.currentAttackType;
+    const observedOppDuration = Math.max(this.opponentAttackDuration, opponent.attackTimer ?? 0);
+    if (oppAtk !== null && distance < 350 && observedOppDuration >= reactionLatency) {
+      const isLowIncoming = oppAtk.includes('LOW') || oppAtk === 'SWEEP' || oppAtk === 'VOID_IMPACT';
+      const defendProb = Math.min(0.95, profile.blockChance * diffMultiplier);
+
+      if (Math.random() < defendProb) {
+        if (!isLowIncoming && !isLowStamina && Math.random() < profile.parryChance) {
+          inputs.parry = true;
+          return inputs;
+        }
+        if (!isLowStamina && Math.random() < profile.dodgeChance * 0.5) {
+          inputs.backstep = true;
+          return inputs;
+        }
         inputs.block = true;
-        // Low attack -> Crouch block
-        if (opponent.currentAttackType.includes('LOW')) {
+        if (isLowIncoming) {
           inputs.crouch = true;
         }
         return inputs;
@@ -128,164 +226,198 @@ export class FighterAIController {
     }
 
     // ==============================================================
-    // 2. BREATHING / HESITATION WINDOW
+    // 2. STAMINA CONSERVATION (Exhausted AI recovers instead of burning heavy stamina)
     // ==============================================================
-    // If the AI is currently in a thinking pause or on attack cooldown,
-    // it will NOT attack. Instead it spaces, backs up, or holds neutral.
-    if (this.hesitationTimer > 0 || this.attackCooldown > 0) {
-      // 40% chance to take a tactical step back to create breathing room
-      if (Math.random() < 0.40 && distance < 320) {
-        if (dirToOpponent === 1) inputs.moveLeft = true;
-        else inputs.moveRight = true;
-      }
-      return inputs;
-    }
-
-    // Random neutral pause trigger (creates natural martial arts pacing)
-    if (Math.random() < (this.difficulty === 'EASY' ? 0.45 : this.difficulty === 'NORMAL' ? 0.35 : 0.20)) {
-      this.hesitationTimer = (Math.random() * 0.4 + 0.35) * (this.difficulty === 'EASY' ? 1.4 : 1.0);
-      // Gentle spacing while observing
-      if (distance < 240) {
-        if (dirToOpponent === 1) inputs.moveLeft = true;
-        else inputs.moveRight = true;
+    if (isLowStamina) {
+      if (distance < 190 && Math.random() < 0.45) {
+        inputs.block = true;
+      } else if (distance > 300) {
+        if (dirToOpponent === 1) inputs.moveRight = true;
+        else inputs.moveLeft = true;
       }
       return inputs;
     }
 
     // ==============================================================
-    // 3. ANTI-AIR (Jumping Opponent)
+    // 3. PUNISH OPPONENT RECOVERY / STAGGER / GUARD BREAK
+    // ==============================================================
+    const isOppVulnerable =
+      opponent.state === 'GUARD_BREAK' ||
+      opponent.state === 'RECOVERY' ||
+      opponent.state === 'HIT_STAGGER' ||
+      opponent.state === 'GET_UP';
+
+    if (isOppVulnerable && distance <= 290) {
+      if (Math.random() < profile.punishChance) {
+        return this.selectDiverseAttack(inputs, self, distance, dirToOpponent, profile, true);
+      }
+    }
+
+    // ==============================================================
+    // 4. ANTI-AIR AGAINST JUMPING OPPONENT
     // ==============================================================
     if (!opponent.isGrounded && opponent.jumpOffsetY < -60 && distance < 260) {
-      if (Math.random() < attackAggression) {
-        // Uppercut anti-air
+      if (Math.random() < profile.aggression && selfStamina >= 20) {
         inputs.crouch = true;
         inputs.punch = true;
         inputs.punchHeavy = true;
-        this.attackCooldown = baseAttackCooldown;
-        return inputs;
-      } else {
-        inputs.block = true;
+        this.recordAttackChoice('UPPERCUT');
         return inputs;
       }
+      inputs.block = true;
+      return inputs;
     }
 
     // ==============================================================
-    // 4. ULTIMATE ATTACK (Cinematic Finisher when 100% Meter)
+    // 5. LONG RANGE (> 380px): APPROACH OR ZONE (Never whiff melee/grapple)
     // ==============================================================
-    if (self.superMeter >= 100 && distance < 400 && self.isGrounded) {
-      // 50% chance to trigger when in range, giving player time to react
-      if (Math.random() < 0.50) {
-        inputs.ultimate = true;
-        inputs.special = true;
-        this.attackCooldown = baseAttackCooldown + 0.5;
-        return inputs;
-      }
-    }
-
-    // ==============================================================
-    // 5. ENERGY CHARGE (When Safe & Far Away)
-    // ==============================================================
-    if (distance > 500 && self.superMeter < 70 && opponent.currentAttackType === null) {
-      if (Math.random() < 0.30) {
-        inputs.charge = true;
-        this.hesitationTimer = 0.5;
-        return inputs;
-      }
-    }
-
-    // ==============================================================
-    // 6. DISTANCE EVALUATION & COMBAT DECISIONS
-    // ==============================================================
-
-    // A. LONG RANGE (dist > 380px): Approach or Step In
     if (distance > 380) {
-      // 20% chance to fire projectile if meter has energy
-      if (self.superMeter >= 30 && Math.random() < 0.25) {
+      if (self.superMeter >= 30 && selfStamina >= 20 && Math.random() < 0.25) {
         inputs.special = true;
-        this.attackCooldown = baseAttackCooldown;
+        this.recordAttackChoice('SPECIAL');
         return inputs;
       }
-
-      // Close distance at controlled pace (walking toward opponent)
-      if (dirToOpponent === 1) {
-        inputs.moveRight = true;
-      } else {
-        inputs.moveLeft = true;
+      if (dirToOpponent === 1) inputs.moveRight = true;
+      else inputs.moveLeft = true;
+      if (distance > 520 && selfStamina >= 45 && profile.aggression >= 0.55) {
+        inputs.run = true;
       }
       return inputs;
     }
 
-    // B. MID RANGE (180px - 380px): Prime Strike Zone
-    if (distance >= 180 && distance <= 380) {
-      const roll = Math.random();
-
-      if (roll < attackAggression) {
-        // Commit to an attack and enter cooldown
-        this.attackCooldown = baseAttackCooldown + Math.random() * 0.3;
-        const attackTypeRoll = Math.random();
-
-        if (attackTypeRoll < 0.40) {
-          // Forward Lunging Punch
-          if (dirToOpponent === 1) inputs.moveRight = true;
-          else inputs.moveLeft = true;
-          inputs.punch = true;
-          inputs.punchLight = true;
-        } else if (attackTypeRoll < 0.75) {
-          // Thrust Kick
-          inputs.kick = true;
-          inputs.kickHeavy = true;
-          if (dirToOpponent === 1) inputs.moveRight = true;
-          else inputs.moveLeft = true;
-        } else if (self.superMeter >= 30) {
-          // Special Melee
-          inputs.special = true;
-          inputs.punchHeavy = true;
-        } else {
-          inputs.punch = true;
-          inputs.punchHeavy = true;
-        }
-        return inputs;
-      } else {
-        // Spacing: step back or circle
-        if (dirToOpponent === 1) inputs.moveLeft = true;
-        else inputs.moveRight = true;
-        this.hesitationTimer = 0.4;
+    // ==============================================================
+    // 6. ULTIMATE FINISHER WHEN METER IS FULL
+    // ==============================================================
+    if (self.superMeter >= 100 && selfStamina >= 25 && distance < 360 && self.isGrounded) {
+      if (Math.random() < 0.45 * profile.aggression) {
+        inputs.ultimate = true;
+        inputs.special = true;
+        this.recordAttackChoice('SPECIAL');
         return inputs;
       }
     }
 
-    // C. CLOSE RANGE (dist < 180px): In-Fighting
-    if (distance < 180) {
-      const closeRoll = Math.random();
+    // ==============================================================
+    // 7. MID & CLOSE RANGE TACTICAL ENGAGEMENT
+    // ==============================================================
+    const effectiveAggression = Math.min(0.92, profile.aggression * diffMultiplier);
 
-      if (closeRoll < attackAggression) {
-        this.attackCooldown = baseAttackCooldown + Math.random() * 0.3;
-        const subRoll = Math.random();
+    if (Math.random() < effectiveAggression) {
+      return this.selectDiverseAttack(inputs, self, distance, dirToOpponent, profile, false);
+    }
 
-        if (subRoll < 0.35) {
-          // Low Shin Sweep
-          inputs.crouch = true;
-          inputs.kick = true;
-          inputs.kickLight = true;
-        } else if (subRoll < 0.70) {
-          // Light Strike
-          inputs.punch = true;
-          inputs.punchLight = true;
-        } else {
-          // Heavy Kick
-          inputs.kick = true;
-          inputs.kickHeavy = true;
-        }
-        return inputs;
-      } else {
-        // Tactical step back to create space for player
-        if (dirToOpponent === 1) inputs.moveLeft = true;
-        else inputs.moveRight = true;
-        this.hesitationTimer = 0.5;
-        return inputs;
-      }
+    // Tactical spacing or guard
+    if (this.personality === 'DEFENSIVE' && distance < 220 && Math.random() < 0.5) {
+      inputs.block = true;
+      return inputs;
+    }
+
+    if (distance < 240 && Math.random() < profile.dodgeChance) {
+      inputs.backstep = true;
+      return inputs;
+    }
+
+    // Step backward or forward to maintain preferred spacing
+    if (distance < 160) {
+      if (dirToOpponent === 1) inputs.moveLeft = true;
+      else inputs.moveRight = true;
+    } else if (distance > 250) {
+      if (dirToOpponent === 1) inputs.moveRight = true;
+      else inputs.moveLeft = true;
+    } else {
+      inputs.block = this.personality === 'DEFENSIVE';
     }
 
     return inputs;
+  }
+
+  private selectDiverseAttack(
+    inputs: FighterInputs,
+    self: AnimeFighter2D,
+    distance: number,
+    dirToOpponent: 1 | -1,
+    profile: PersonalityProfile,
+    preferPunish: boolean
+  ): FighterInputs {
+    const stamina = self.stamina ?? 100;
+    const candidates: AttackOptionId[] = ['PUNCH_LIGHT', 'KICK_LIGHT'];
+
+    if (distance <= 240) {
+      candidates.push('KICK_LOW');
+    }
+    if (stamina >= 18) {
+      candidates.push('PUNCH_HEAVY', 'KICK_HEAVY');
+      if (distance <= 220) {
+        candidates.push('UPPERCUT');
+      }
+    }
+    if (distance <= 115 && stamina >= 20 && Math.random() < profile.grappleChance + (preferPunish ? 0.2 : 0)) {
+      candidates.push('GRAPPLE');
+    }
+    if (self.superMeter >= 30 && stamina >= 20) {
+      candidates.push('SPECIAL');
+    }
+
+    // Anti-spam filtering: avoid repeating the exact previous attack when alternatives exist
+    const last = this.recentAttacks[this.recentAttacks.length - 1] ?? null;
+    const prev = this.recentAttacks[this.recentAttacks.length - 2] ?? null;
+
+    let filtered = candidates.filter((c) => !(c === last && c === prev));
+    const nonImmediate = filtered.filter((c) => c !== last);
+    if (nonImmediate.length > 0) {
+      filtered = nonImmediate;
+    }
+
+    const chosen = filtered[Math.floor(Math.random() * filtered.length)] ?? 'PUNCH_LIGHT';
+    this.recordAttackChoice(chosen);
+
+    switch (chosen) {
+      case 'GRAPPLE':
+        inputs.grapple = true;
+        break;
+      case 'SPECIAL':
+        inputs.special = true;
+        break;
+      case 'PUNCH_HEAVY':
+        inputs.punch = true;
+        inputs.punchHeavy = true;
+        break;
+      case 'UPPERCUT':
+        inputs.crouch = true;
+        inputs.punch = true;
+        inputs.punchLight = true;
+        break;
+      case 'KICK_HEAVY':
+        inputs.kick = true;
+        inputs.kickHeavy = true;
+        break;
+      case 'KICK_LOW':
+        inputs.crouch = true;
+        inputs.kick = true;
+        inputs.kickLight = true;
+        break;
+      case 'KICK_LIGHT':
+        inputs.kick = true;
+        inputs.kickLight = true;
+        break;
+      case 'PUNCH_LIGHT':
+      default:
+        if (distance > 180) {
+          if (dirToOpponent === 1) inputs.moveRight = true;
+          else inputs.moveLeft = true;
+        }
+        inputs.punch = true;
+        inputs.punchLight = true;
+        break;
+    }
+
+    return inputs;
+  }
+
+  private recordAttackChoice(choice: AttackOptionId): void {
+    this.recentAttacks.push(choice);
+    if (this.recentAttacks.length > 6) {
+      this.recentAttacks.shift();
+    }
   }
 }

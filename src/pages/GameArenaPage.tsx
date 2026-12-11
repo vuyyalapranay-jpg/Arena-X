@@ -15,6 +15,7 @@ import {
 } from '../types';
 import { StageId } from '../game/stages/StageConfig';
 import { FighterId } from '../game/characters/RosterConfig';
+import { ARCADE_LADDER } from '../game/modes/ArcadeConfig';
 import { GAME_CONFIG } from '../config/gameConfig';
 
 interface GameArenaPageProps {
@@ -23,6 +24,9 @@ interface GameArenaPageProps {
   stageId?: StageId;
   fighterP1?: FighterId;
   fighterP2?: FighterId;
+  arcadeStageIndex?: number;
+  onAdvanceArcade?: () => void;
+  onRestartArcade?: () => void;
   onReturnToMenu: () => void;
 }
 
@@ -32,6 +36,9 @@ export const GameArenaPage: React.FC<GameArenaPageProps> = ({
   stageId = 'SHADOW_SUNSET',
   fighterP1 = 'KAI',
   fighterP2 = 'SHADOW',
+  arcadeStageIndex,
+  onAdvanceArcade,
+  onRestartArcade,
   onReturnToMenu,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -130,6 +137,16 @@ export const GameArenaPage: React.FC<GameArenaPageProps> = ({
 
     engineRef.current = engine;
     (window as any).__ARENA_X_ENGINE__ = engine;
+    if (gameMode === 'ARCADE' && typeof arcadeStageIndex === 'number') {
+      const spec = ARCADE_LADDER[arcadeStageIndex];
+      if (spec) {
+        engine.setP2AI(true, spec.difficulty);
+        if (spec.bossHealthMultiplier && spec.bossHealthMultiplier > 1) {
+          engine.fighterP2.maxHealth = Math.round(engine.fighterP2.maxHealth * spec.bossHealthMultiplier);
+          engine.fighterP2.currentHealth = engine.fighterP2.maxHealth;
+        }
+      }
+    }
     if (stageId) {
       engine.setStage(stageId);
     }
@@ -139,7 +156,7 @@ export const GameArenaPage: React.FC<GameArenaPageProps> = ({
       engineRef.current = null;
       delete (window as any).__ARENA_X_ENGINE__;
     };
-  }, [gameMode, settings, stageId, fighterP1, fighterP2]);
+  }, [gameMode, settings, stageId, fighterP1, fighterP2, arcadeStageIndex]);
 
   const handlePause = useCallback(() => {
     if (engineRef.current) {
@@ -239,11 +256,18 @@ export const GameArenaPage: React.FC<GameArenaPageProps> = ({
         p2Stats={p2Stats}
         matchState={matchState}
         gameState={gameState}
+        gameMode={gameMode}
+        stageId={stageId}
+        isLocal2P={!!settings.isLocal2P}
+        arcadeStageIndex={arcadeStageIndex}
         fps={fps}
         onPause={handlePause}
         onResume={handleResume}
         onRestart={handleRestart}
+        onAdvanceArcade={onAdvanceArcade}
+        onRestartArcade={onRestartArcade}
         onMainMenu={onReturnToMenu}
+        onToggleHitboxes={() => engineRef.current?.toggleHitboxes()}
         onTouchInput={handleTouchInput}
       />
     </div>
